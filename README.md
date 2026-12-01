@@ -14,7 +14,6 @@ Magisk / KernelSU 里刷入的模块 zip。整个过程在本地 Windows 网页�
 - **三种素材**：单个 GIF、单个视频、按 `00,01,02…` 命名的一串图片。
 - **零依赖**：纯静态网页，浏览器内含解码、缩放、编码、打包全流程；没有任何 npm 依赖。
 - **适配手机分辨率**：常用机型预设 + 自定义宽高，三种画面适配方式（原尺寸摆放 / 铺满裁切 / 完整显示）。
-- **自动结构自检**：每次生成后重新解析自己产出的 zip，逐条校验 `STORE` 存储、`desc.txt` 逐字节、帧数一致。
 - **纯浏览器处理**：不需要 Node、ffmpeg 或任何外部程序，离线可用。
 
 ## 快速开始
@@ -71,7 +70,7 @@ Magisk / KernelSU 里刷入的模块 zip。整个过程在本地 Windows 网页�
 - 「重置居中」一键回到 100% 原始尺寸并居中。
 - 画布上方实时显示：`画布 1440×3200　原始 400×600　缩放 75%　绘制 300×450　位置 (110, 240)　已锁定宽高比`。
   开头那个**目标画布尺寸**是给你核对用的：换分辨率后先看这里，确认编辑器与产出用的是同一张画布。
-- 超出屏幕的部分会被自然裁掉——这正是「按原尺寸摆放」的预期行为。
+- 超出屏幕的部分会被自然裁掉。
 
 ## desc.txt 参数
 
@@ -180,49 +179,13 @@ bootanim-maker/
 └── .nojekyll                  GitHub Pages 用（跳过 Jekyll）
 ```
 
-开发用的模板源文件、打包工具与回归测试放在本地 `dev/` 目录（`.gitignore` 已排除，不随仓库发布）。
-
-## 自检
-
-```powershell
-node dev/test/node-check.js    # zip 结构 / STORE / desc.txt 逐字节 / 模块 zip
-```
-
-浏览器里还有不用选文件的整链路自检（`?` 后面接参数）：
-
-```text
-index.html?selftest=synthetic              合成动画跑完整管线（不需要任何素材）
-index.html?selftest=inline                 内存里生成 4 张测试图，验证摆放坐标与像素结果
-index.html?selftest=inline&res=1440x3200&fit=native&tf=200,400,300,450
-                                           指定分辨率 + 摆放坐标，并打印读回帧的采样像素
-index.html?selftest=synthetic&part=c&count=2&pause=5&progress=1   验证 desc.txt 参数
-index.html?selftest=synthetic&mount=custom&path=/oem/media/bootanimation.zip   验证自行输入路径
-index.html?selftest=synthetic&modid=my.anim&modname=测试&modver=v2&modcode=2   验证 module.prop 自定义
-
-其余素材（GIF / 视频 / 图片序列）需要你手动选择，无法自动化。
-
-## 实现说明
-
-**为什么不需要 ffmpeg**：`bootanimation.zip` 要的就是「一堆图片 + 一行描述文件」，而浏览器本身
-就是完整的图片/视频解码器——GIF 走 `ImageDecoder`，视频走 `<video>` 逐帧 seek 后画到 canvas，
-图片序列走 `createImageBitmap`；缩放裁剪在 canvas 上一次完成，再用自带的 STORE zip 写入器打包。
-
-**两条不能碰的硬约束**：
-
-- `desc.txt` 内容为 `宽 高 FPS\r\np 0 0 part0\r\n`；
-- zip 内所有条目必须 **STORE 不压缩**存储，否则开机动画不播放。
-
-**模块 zip 为什么能刷**：`META-INF/com/google/android/update-binary` 是 Magisk 官方现行的
-`module_installer.sh`（逐字拷贝，612 字节），透过它加载系统的 `util_functions.sh` 走标准安装流程；
-`updater-script` 内容为 `#MAGISK`。模块 id 默认 `bootanimmaker`，可在页面「4. 模块信息」里改。
-
 ## 限制
 
 - 帧数 = 时长 × FPS（图片序列则等于张数），上限 1200 帧；分辨率越大、时长越长，产物越大。
 - 1080×2400 的 PNG 一帧约几百 KB，长素材很容易上百 MB；可用 JPEG 帧把体积压下来（兼容性略差）。
 - 建议 10–15 FPS，超过 17 FPS 安卓开机时容易卡顿或冻结。
-- 分辨率必须手填或选预设：网页读不到手机屏幕，这是唯一无法自动的一环。
-- 模块 zip 未在真机刷入验证；结构、安装脚本、权限位均已按官方模板对齐，刷机风险请自担。
+- 分辨率必须手填或选预设以保证和你的手机分辨率一致：网页读不到手机屏幕。
 - 取帧依赖浏览器能力：GIF 需要 `ImageDecoder`（Chrome / Edge 94+）；视频只支持浏览器能解的编码——
   H.264 / AV1 可以，H.265 / HEVC 通常不能（详见上面「支持的格式」）。
 - 建议用较新的 Chrome / Edge；老浏览器或缺 `ImageDecoder` 的引擎读不了 GIF。
+- 刷写前提前做好备份或安装好救砖模块，刷机风险请自担。
