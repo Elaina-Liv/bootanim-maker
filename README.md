@@ -2,7 +2,8 @@
 
 旅行中的我，途经此地~
 
-<!-- 截图占位：放一张图进仓库后，把下面这行改成 ![界面预览](图片路径) -->
+<img width="953" height="785" alt="image" src="https://github.com/user-attachments/assets/f34996e6-ee2d-4a00-9bc4-349a7023ed11" />
+
 
 把 **GIF / 视频 / 一串图片** 做成安卓启动动画：直接产出 `bootanimation.zip`，或者一个能在
 Magisk / KernelSU 里刷入的模块 zip。整个过程在本地 Windows 网页里完成——不用手机、不用 root、
