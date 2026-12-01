@@ -18,14 +18,7 @@
     system: ['system/media/bootanimation.zip'],
     my_product: ['my_product/media/bootanimation.zip'],
     system_ext: ['system_ext/media/bootanimation.zip'],
-    oem: ['oem/media/bootanimation.zip'],
-    all: [
-      'system/product/media/bootanimation.zip',
-      'system/media/bootanimation.zip',
-      'my_product/media/bootanimation.zip',
-      'system_ext/media/bootanimation.zip',
-      'oem/media/bootanimation.zip'
-    ]
+    oem: ['oem/media/bootanimation.zip']
   };
 
   /* ---------- 工具 ---------- */
@@ -401,9 +394,7 @@
     var custom = s.module && s.module.description ? s.module.description : '';
     if (custom) return custom.replace(/\s*\r?\n\s*/g, ' ');
     var frames = (frameCount === undefined || frameCount === null) ? '…' : frameCount;
-    var mountText = s.mount === 'all'
-      ? '5 处候选路径'
-      : '/' + s.mountPaths[0].replace(/\/bootanimation\.zip$/, '');
+    var mountText = '/' + s.mountPaths[0].replace(/\/bootanimation\.zip$/, '');
     return '由 Bootanim Maker Web 生成：' + frames + ' 帧 ' + s.w + 'x' + s.h + ' ' + s.fps +
       'fps 启动动画，覆盖 ' + mountText;
   }
@@ -757,9 +748,8 @@
     $('modPreview').textContent = modulePropText(s);
   }
 
-  function syncMountWarn() {
+  function syncMountPicker() {
     var sel = $('mountPath').value;
-    $('mountWarn').style.display = sel === 'all' ? 'block' : 'none';
     $('mountCustomWrap').style.display = sel === 'custom' ? 'block' : 'none';
     syncCustomMount();
   }
@@ -834,7 +824,7 @@
     $('partType').onchange = syncDescPreview;
     $('loopCount').oninput = $('pause').oninput = syncDescPreview;
     $('descProgress').onchange = syncDescPreview;
-    $('mountPath').onchange = syncMountWarn;
+    $('mountPath').onchange = syncMountPicker;
     $('mountPathCustom').oninput = syncCustomMount;
     $('fit').onchange = function () { syncPlaceWrap(); refreshPlacementSample(); };
     $('placeLock').onchange = function () { place.lock = $('placeLock').checked; updatePlacementReadout(); };
@@ -858,7 +848,7 @@
     };
     syncFpsHint();
     syncDescPreview();
-    syncMountWarn();
+    syncMountPicker();
     syncModulePreview();
     applyMode();
     place.lock = $('placeLock').checked;
@@ -925,7 +915,7 @@
         if (qs.get(pair[0]) !== null) $(pair[1]).value = qs.get(pair[0]);
       });
       syncDescPreview();
-      syncMountWarn();
+      syncMountPicker();
       syncModulePreview();
 
       /* tf=x,y,w,h：直接指定摆放坐标，用于回归校验"编辑器坐标 == 生成坐标" */

@@ -189,17 +189,12 @@ MKV 视内部编码而定；H.265 / HEVC、MOV、Ogg 不支持</div>
     <option value="my_product">my_product — /my_product/media/（一加 / OPPO 系）</option>
     <option value="system_ext">system_ext — /system_ext/media/</option>
     <option value="oem">oem — /oem/media/</option>
-    <option value="all">all — 全覆盖 5 个候选路径（不确定就选这个，体积约 5 倍）</option>
     <option value="custom">custom — 自行输入（明确知道自己在哪的用户）</option>
   </select>
   <div id="mountCustomWrap" style="display:none">
     <label for="mountPathCustom">手机上的 bootanimation.zip 完整路径</label>
     <input type="text" id="mountPathCustom" placeholder="/my_product/media/bootanimation.zip">
     <p class="hint" id="mountResolved" style="margin-top:-6px"></p>
-  </div>
-  <div id="mountWarn" class="hint warn" style="display:none; margin-top:-6px">
-    ⚠ 全覆盖会把同一份动画放进 5 个路径，模块 zip 体积约为单路径的 5 倍（PNG 帧尤其明显）。
-    知道确切路径时选对应单项更省空间。
   </div>
   <p class="hint" style="margin-top:-6px">
     手机实际读哪个路径要先查，用 adb 看哪个文件存在即可：

@@ -2,8 +2,7 @@
 
 旅行中的我，途经此地~
 
-<img width="953" height="785" alt="image" src="https://github.com/user-attachments/assets/f34996e6-ee2d-4a00-9bc4-349a7023ed11" />
-
+<!-- 截图占位：放一张图进仓库后，把下面这行改成 ![界面预览](图片路径) -->
 
 把 **GIF / 视频 / 一串图片** 做成安卓启动动画：直接产出 `bootanimation.zip`，或者一个能在
 Magisk / KernelSU 里刷入的模块 zip。整个过程在本地 Windows 网页里完成——不用手机、不用 root、
@@ -118,7 +117,6 @@ p 0 10 part0     ← 无限循环，每遍之间停 10 帧（10fps 下约 1 秒�
 | my_product | `my_product/media/bootanimation.zip` | `/my_product/media/` | 一加 / OPPO 系 |
 | system_ext | `system_ext/media/bootanimation.zip` | `/system_ext/media/` | 少量机型 |
 | oem | `oem/media/bootanimation.zip` | `/oem/media/` | 部分厂商 |
-| **all（全覆盖）** | 上面 5 条路径**各放一份** | 5 处同时生效 | **不知道选哪个就选这个**；模块体积约为单路径的 5 倍 |
 | **custom（自行输入）** | 你填的路径去掉开头 `/` | 你填的那条路径 | 明确知道自己机器路径的用户 |
 
 **先查再选**——用 adb 看哪个文件真实存在，那个才是生效路径：
@@ -130,9 +128,10 @@ adb shell ls -l /system/media/bootanimation.zip /product/media/bootanimation.zip
 
 放错位置不会损坏系统，只是动画不生效。页面生成结果里也会显示「模块覆盖路径」，方便核对。
 
-「all / 全覆盖」是把同一份 `bootanimation.zip` 复制进 5 个候选路径，好处是不用查手机就知道一定能命中，
-代价是模块 zip 体积约为单路径的 5 倍（PNG 帧尤其明显，1080×2400 长动画可能几百 MB）。
-知道你机器确切路径时选单项更省空间。
+> **为什么不提供「一次放进所有路径」？** 早期版本提供过这个选项，但真机实测**整个模块的挂载会失效**
+> （开机显示的还是系统原动画）：Magisk 按挂载点挨个挂载，模块里只要出现设备上不存在的挂载点
+> （比如没有 `/my_product`、`/oem` 分区的机器），后续挂载会被中断，结果 5 条路径一个都没上去。
+> 所以现在只允许**选一条**路径——先查真实路径，再选对应的那一项。
 
 「custom / 自行输入」只需填手机上的 **bootanimation.zip 完整路径**，例如
 `/my_product/media/bootanimation.zip`；模块会把它放到「去掉开头 `/`」的同名位置
@@ -196,7 +195,6 @@ index.html?selftest=inline                 内存里生成 4 张测试图，验�
 index.html?selftest=inline&res=1440x3200&fit=native&tf=200,400,300,450
                                            指定分辨率 + 摆放坐标，并打印读回帧的采样像素
 index.html?selftest=synthetic&part=c&count=2&pause=5&progress=1   验证 desc.txt 参数
-index.html?selftest=synthetic&mount=all                          验证全覆盖模块结构（5 份副本）
 index.html?selftest=synthetic&mount=custom&path=/oem/media/bootanimation.zip   验证自行输入路径
 index.html?selftest=synthetic&modid=my.anim&modname=测试&modver=v2&modcode=2   验证 module.prop 自定义
 

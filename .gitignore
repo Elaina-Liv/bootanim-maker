@@ -4,4 +4,3 @@ dev/
 # 其它本地缓存
 node_modules/
 .npm-cache/
-test/out/
