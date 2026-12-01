@@ -20,7 +20,8 @@
   p.sub{color:var(--muted); font-size:13px; margin:0 0 18px; line-height:1.6;}
   .card{background:var(--card); border:1px solid var(--border); border-radius:14px; padding:16px; margin-bottom:14px;}
   .card h2{font-size:14px; margin:0 0 12px; color:var(--accent); font-weight:600;}
-  label{display:block; font-size:12px; color:var(--muted); margin-bottom:6px;}
+label{display:block; font-size:12px; color:var(--muted); margin-bottom:6px;}
+label.warn{color:var(--warn);}
   select,input[type=text],input[type=number]{
     width:100%; padding:10px 12px; border-radius:10px; border:1px solid var(--border);
     background:#12141a; color:var(--text); font-size:14px; margin-bottom:12px; font-family:inherit;
@@ -138,7 +139,7 @@ MKV 视内部编码而定；H.265 / HEVC、MOV、Ogg 不支持</div>
     <option value="contain">完整显示，多余部分补黑边</option>
   </select>
   <div id="placeWrap" style="display:none">
-    <label>摆放编辑器（拖动画面移动，拖右下角蓝色方块缩放；也可以直接填右边数值）</label>
+    <label id="placeTip">摆放编辑器（拖动画面移动，拖右下角蓝色方块缩放；也可以直接填右边数值）</label>
     <div style="display:flex; gap:18px; align-items:flex-start; flex-wrap:wrap">
       <div style="flex:0 0 auto; text-align:center">
         <canvas id="placeCanvas" class="screencanvas" style="touch-action:none; cursor:move"></canvas>
@@ -300,7 +301,7 @@ MKV 视内部编码而定；H.265 / HEVC、MOV、Ogg 不支持</div>
   <div id="bar"><i id="barFill"></i></div>
   <div id="log"></div>
   <div id="previewWrap" style="margin-top:14px">
-    <label>预览（按目标 FPS 播放）</label>
+    <label id="previewLabel">预览（按目标 FPS 播放）</label>
     <canvas id="preview" class="screencanvas"></canvas>
   </div>
 </div>

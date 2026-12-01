@@ -101,9 +101,22 @@
           video.onloadedmetadata = function () { res(); };
           video.onerror = function () { rej(new Error('浏览器无法解码该视频')); };
         });
-        await new Promise(function (res) {
-          video.onseeked = function () { res(); };
-          video.currentTime = 0;
+        await new Promise(function (res, rej) {
+          var settled = false;
+          function finish(err) {
+            if (settled) return;
+            settled = true;
+            clearTimeout(timer);
+            video.onseeked = null;
+            video.onloadeddata = null;
+            if (err) rej(err); else res();
+          }
+          /* 已经在第 0 帧时浏览器可能不派发 seeked，用 loadeddata + 超时兜底 */
+          var timer = setTimeout(function () { finish(new Error('读取首帧超时（视频 seek）')); }, 8000);
+          video.onseeked = function () { finish(); };
+          video.onloadeddata = function () { finish(); };
+          video.onerror = function () { finish(new Error('浏览器无法解码该视频')); };
+          try { video.currentTime = 0; } catch (err) { finish(); }
         });
         var c2 = document.createElement('canvas');
         c2.width = video.videoWidth || 1;
@@ -118,9 +131,8 @@
   }
 
   function syncPlaceWrap() {
-    var on = $('fit').value === 'native';
-    $('placeWrap').style.display = on ? 'block' : 'none';
-    if (!on) return;
+    var fit = $('fit').value;
+    $('placeWrap').style.display = 'block';
     var canvas = $('placeCanvas');
     var w = parseInt($('width').value, 10) || 1;
     var h = parseInt($('height').value, 10) || 1;
@@ -130,6 +142,31 @@
     }
     place.canvas = canvas;
     place.ctx = canvas.getContext('2d');
+    syncPlaceTip();
+    syncPlaceInputsDisabled();
+  }
+
+  /* 标题随适配方式变化，说明这一屏看到的是什么 */
+  function syncPlaceTip() {
+    var tip = $('placeTip');
+    if (!tip) return;
+    var fit = $('fit').value;
+    tip.textContent = fit === 'native'
+      ? '摆放编辑器（拖动画面移动，拖右下角蓝色方块缩放；也可以直接填右边数值）'
+      : fit === 'cover'
+        ? '预览：铺满裁切（等比放大到铺满屏幕，超出部分被裁掉；位置/尺寸由该方式自动计算）'
+        : '预览：完整显示（等比缩到整幅可见，多余部分补黑边；位置/尺寸由该方式自动计算）';
+  }
+
+  /* 非「原尺寸显示」时，摆放数值没有意义，置灰避免误解 */
+  function syncPlaceInputsDisabled() {
+    var disabled = $('fit').value !== 'native';
+    ['placeScale', 'placeW', 'placeH', 'placeX', 'placeY', 'placeReset'].forEach(function (id) {
+      var el = $(id);
+      if (el) el.disabled = disabled;
+    });
+    var lock = $('placeLock');
+    if (lock) lock.disabled = disabled;
   }
 
   function resetPlacement() {
@@ -151,6 +188,19 @@
     if (!place.sample) return;
     ctx.imageSmoothingEnabled = true;
     ctx.imageSmoothingQuality = 'high';
+
+    var fit = $('fit').value;
+    if (fit !== 'native') {
+      /* 与 frames.js 的 drawFrame 相同的算法：cover = max 缩放居中裁切，contain = min 缩放居中留黑边 */
+      var sw = place.naturalW || W;
+      var sh = place.naturalH || H;
+      var scale = fit === 'contain' ? Math.min(W / sw, H / sh) : Math.max(W / sw, H / sh);
+      var dw = sw * scale;
+      var dh = sh * scale;
+      ctx.drawImage(place.sample, (W - dw) / 2, (H - dh) / 2, dw, dh);
+      return;
+    }
+
     ctx.drawImage(place.sample, place.x, place.y, place.w, place.h);
     var lw = Math.max(2, Math.round(W / 300));
     ctx.strokeStyle = '#5b8cff';
@@ -167,14 +217,30 @@
 
   function updatePlacementReadout() {
     var el = $('placeInfo');
-    /* 开头永远显示目标画布尺寸：改分辨率后一眼能确认编辑器与输出是同一张画布 */
     var canvasText = place.canvas ? ('画布 ' + place.canvas.width + '×' + place.canvas.height + '　') : '';
     if (!place.loaded || !place.sample) {
-      el.textContent = canvasText + '选择素材后这里会显示首帧，可拖动摆放';
+      el.textContent = canvasText + '选择素材后这里会显示首帧';
       return;
     }
-    var pct = place.naturalW ? Math.round((place.w / place.naturalW) * 1000) / 10 : 0;
-    el.textContent = canvasText + '原始 ' + place.naturalW + '×' + place.naturalH +
+    var fit = $('fit').value;
+    var sw = place.naturalW, sh = place.naturalH;
+    if (fit !== 'native') {
+      var W = place.canvas.width, H = place.canvas.height;
+      var scale = fit === 'contain' ? Math.min(W / sw, H / sh) : Math.max(W / sw, H / sh);
+      var dw = Math.round(sw * scale), dh = Math.round(sh * scale);
+      var cutX = Math.max(0, Math.round((dw - W) / 2));
+      var cutY = Math.max(0, Math.round((dh - H) / 2));
+      var barX = Math.max(0, Math.round((W - dw) / 2));
+      var barY = Math.max(0, Math.round((H - dh) / 2));
+      el.textContent = canvasText + '原始 ' + sw + '×' + sh +
+        '　缩放 ' + (Math.round(scale * 1000) / 10) + '%　绘制 ' + dw + '×' + dh +
+        (fit === 'cover'
+          ? '　裁掉：左右各 ' + cutX + 'px、上下各 ' + cutY + 'px'
+          : '　黑边：左右各 ' + barX + 'px、上下各 ' + barY + 'px');
+      return;
+    }
+    var pct = sw ? Math.round((place.w / sw) * 1000) / 10 : 0;
+    el.textContent = canvasText + '原始 ' + sw + '×' + sh +
       '　缩放 ' + pct + '%　绘制 ' + place.w + '×' + place.h +
       '　位置 (' + place.x + ', ' + place.y + ')' +
       (place.lock ? '　已锁定宽高比' : '　自由宽高');
@@ -231,6 +297,7 @@
   }
 
   function onPlaceDown(e) {
+    if ($('fit').value !== 'native') return;   // 这两种适配方式由上方选项自动计算
     if (!place.loaded || !place.sample) return;
     var p = placePoint(e);
     var hs = handleSize();
@@ -277,11 +344,6 @@
 
   async function refreshPlacementSample() {
     syncPlaceWrap();
-    if ($('fit').value !== 'native') {
-      place.loaded = false;
-      place.sample = null;
-      return;
-    }
     var src = currentSource();
     if (!src) {
       place.loaded = false;
@@ -427,23 +489,6 @@
 
   /* ---------- 主流程 ---------- */
 
-  /* 后端只回 zip，预览用的帧得从 zip 里读回来（只取前 limit 帧） */
-  async function framesFromZipSource(zipBlob, limit) {
-    try {
-      var info = await BootanimZip.zipInfo(zipBlob);
-      var entries = info.entries.filter(function (e) {
-        return !e.name.endsWith('/') && e.name.indexOf('part0/') === 0;
-      });
-      var out = [];
-      for (var i = 0; i < Math.min(entries.length, limit); i++) {
-        out.push(new Blob([await BootanimZip.readEntry(zipBlob, entries[i])]));
-      }
-      return out;
-    } catch (e) {
-      return null;
-    }
-  }
-
   async function runBuild(source, s) {
     var started = Date.now();
     var frames = null, frameCount = 0;
@@ -528,23 +573,122 @@
     state.previewBitmaps = [];
   }
 
+  /* ---------- 预览内存策略：只有一条线 700MB ----------
+   * 1) 原分辨率 + 全部帧 ≤ 700MB → 原样播放（与成品完全一致）
+   * 2) 否则先降分辨率（不低于原分辨率 50%），仍播全部帧，内存压到 ≤700MB
+   * 3) 若降到 50% 仍超 700MB      → 在此基础上等间隔抽样，最终 ≤700MB
+   * 抽样/降分辨率只影响预览观感，成品 zip 始终包含全部帧与原始分辨率。 */
+  var PREVIEW_HARD_CAP = 700 * 1024 * 1024;
+  var PREVIEW_MIN_SCALE = 0.5;
+  var BYTES_PER_PIXEL = 4;
+
+  /* 纯函数：给出预览该怎么播（可单独测） */
+  function planPreview(total, w, h) {
+    var fullBytes = total * w * h * BYTES_PER_PIXEL;
+    var scale = 1;
+    if (fullBytes > PREVIEW_HARD_CAP) {
+      /* 先尽量用"降分辨率"解决：取能让全部帧都装进 700MB 的那个缩放 */
+      var needScale = Math.sqrt(PREVIEW_HARD_CAP / fullBytes) * 0.999;   // 0.999 抵消像素取整，避免差一帧就抽样
+      if (needScale >= PREVIEW_MIN_SCALE) {
+        scale = needScale;                  // fullBytes > 上限时 needScale 必然 < 1
+      } else {
+        scale = PREVIEW_MIN_SCALE;          // 分辨率已到下限，只能抽样
+      }
+    }
+    var tw = Math.max(1, Math.floor(w * scale));   // 向下取整：宁可小 1px 也不越过内存上限
+    var th = Math.max(1, Math.floor(h * scale));
+    var perFrameBytes = tw * th * BYTES_PER_PIXEL;
+    var maxFrames = Math.max(1, Math.floor(PREVIEW_HARD_CAP / perFrameBytes));
+    var shown = Math.min(total, maxFrames);
+    return {
+      total: total, origW: w, origH: h, scale: scale, tw: tw, th: th, shown: shown,
+      sampled: shown < total, bytes: shown * perFrameBytes,
+      downscaled: scale < 1,
+      /* 档位只按"实际做了什么"判定：没降分辨率也没抽样就是 1 档（与成品一致） */
+      tier: scale === 1 && shown === total ? 1 : (shown === total ? 2 : 3)
+    };
+  }
+
+  /* 预览标签文案：降级必须写明具体数值，未降级要说明"与成品完全一致" */
+  function previewLabelText(plan, fps, durationSec) {
+    var mem = Math.round(plan.bytes / (1024 * 1024));
+    var secs = durationSec.toFixed(2);
+    if (plan.tier === 1) {
+      return '预览：与成品完全一致（原分辨率 ' + plan.origW + '×' + plan.origH +
+        ' · 全部 ' + plan.total + ' 帧 · ' + fps + 'fps · ' + secs + ' 秒 · 内存约 ' + mem + ' MB）';
+    }
+    var why = [];
+    var pct = Math.round(plan.scale * 1000) / 10;
+    why.push('分辨率 ' + plan.origW + '×' + plan.origH + ' → ' + plan.tw + '×' + plan.th +
+      '（原画质 ' + pct + '%）');
+    if (plan.sampled) {
+      why.push('抽样播放 ' + plan.shown + ' / ' + plan.total + ' 帧（仍覆盖完整 ' + secs + ' 秒）');
+    } else {
+      why.push('全部 ' + plan.total + ' 帧照常播放');
+    }
+    why.push('内存约 ' + mem + ' MB');
+    return '预览已降级：' + why.join(' · ') +
+      ' —— 成品不受影响（' + plan.origW + '×' + plan.origH + ' · ' + plan.total + ' 帧齐全）';
+  }
+
   async function startPreview(frames, fps, w, h) {
     var wrap = $('previewWrap');
     if (!frames || !frames.length || typeof createImageBitmap === 'undefined') { wrap.style.display = 'none'; return; }
     stopPreview();
+
+    var total = frames.length;
+    var durationSec = total / fps;
+    var plan = planPreview(total, w, h);
+
+    /* 超出预算时"均匀抽样"而不是砍掉尾巴：覆盖整段时长 */
+    var indices = [];
+    for (var i = 0; i < plan.shown; i++) {
+      indices.push(plan.shown === total ? i : Math.floor(i * total / plan.shown));
+    }
+
     var canvas = $('preview');
-    canvas.width = w; canvas.height = h;
+    canvas.width = plan.tw;
+    canvas.height = plan.th;
     var ctx = canvas.getContext('2d');
-    var limit = Math.min(frames.length, 60);
-    for (var i = 0; i < limit; i++) state.previewBitmaps.push(await createImageBitmap(frames[i]));
+
+    try {
+      for (var j = 0; j < indices.length; j++) {
+        state.previewBitmaps.push(await createImageBitmap(frames[indices[j]], {
+          resizeWidth: plan.tw, resizeHeight: plan.th, resizeQuality: 'high'
+        }));
+      }
+    } catch (err) {
+      console.log('PREVIEW_DECODE_FAIL ' + (err && err.message ? err.message : err));
+      stopPreview();
+      if ($('previewLabel')) $('previewLabel').textContent = '预览不可用（解码失败）——不影响成品';
+      wrap.style.display = 'block';
+      return;
+    }
+
     wrap.style.display = 'block';
-    ctx.drawImage(state.previewBitmaps[0], 0, 0, w, h);   // 先把首帧画出来，别等动画定时器
+    ctx.drawImage(state.previewBitmaps[0], 0, 0, plan.tw, plan.th);   // 先把首帧画出来
+
+    /* 抽样后按 "张数 / 总时长" 播放，预览时长与原动画一致（不截断） */
+    var previewFps = state.previewBitmaps.length / durationSec;
+    var label = $('previewLabel');
+    if (label) {
+      label.textContent = previewLabelText(plan, fps, durationSec);
+      label.className = plan.tier === 1 ? '' : 'warn';
+    }
+    console.log('PREVIEW ' + JSON.stringify({
+      total: total, shown: plan.shown, sourceFps: fps,
+      previewFps: Math.round(previewFps * 100) / 100, sampled: plan.sampled,
+      canvas: [plan.tw, plan.th], scale: Math.round(plan.scale * 1000) / 1000,
+      tier: plan.tier, memMB: Math.round(plan.bytes / (1024 * 1024)), identical: plan.tier === 1,
+      durationSec: Math.round(durationSec * 100) / 100
+    }));
+
     var start = performance.now();
     // 用 setInterval 而不是 rAF：被遮挡/后台标签页里 rAF 会被节流到不触发
     state.previewTimer = setInterval(function () {
-      var idx = Math.floor((performance.now() - start) / 1000 * fps) % state.previewBitmaps.length;
-      ctx.drawImage(state.previewBitmaps[idx], 0, 0, w, h);
-    }, Math.max(1000 / fps / 2, 30));
+      var idx = Math.floor((performance.now() - start) / 1000 * previewFps) % state.previewBitmaps.length;
+      ctx.drawImage(state.previewBitmaps[idx], 0, 0, plan.tw, plan.th);
+    }, Math.max(1000 / previewFps / 2, 16));
   }
 
   /* ---------- 下载 ---------- */
@@ -588,13 +732,17 @@
     var t = (file.type || '').toLowerCase();
     var n = (file.name || '').toLowerCase();
     if (t === 'image/gif' || /\.gif$/.test(n)) return 'gif';
+    if (IMAGE_TYPES.indexOf(t) >= 0 || /\.(png|jpe?g|webp|bmp|avif)$/.test(n)) return 'image';
     return 'video';
   }
 
+  var IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/bmp', 'image/avif', 'image/gif'];
   function isImage(file) {
     var t = (file.type || '').toLowerCase();
     var n = (file.name || '').toLowerCase();
-    return t.indexOf('image/') === 0 || /\.(png|jpe?g|webp|bmp|avif|gif)$/.test(n);
+    if (IMAGE_TYPES.indexOf(t) >= 0) return true;
+    /* 有些系统给不出 MIME，退回看扩展名 */
+    return /\.(png|jpe?g|webp|bmp|avif|gif)$/.test(n);
   }
 
   /* 文件名自然排序：00/01/02、1/2/10、frame_9/frame_10 都能得到符合直觉的顺序 */
@@ -637,7 +785,7 @@
     state.files = images;
     if (!images.length) {
       $('fileName').textContent = list.length
-        ? '选中的 ' + list.length + ' 个文件里没有可用图片（支持 PNG / JPG / WebP）'
+        ? '选中的 ' + list.length + ' 个文件里没有可用图片（支持 PNG / JPG / WebP / BMP / AVIF / GIF）'
         : '未选择文件';
       return;
     }
@@ -665,7 +813,12 @@
       return;
     }
     if (!state.file) { log('请先选择 GIF 或视频文件（或点「用合成动画自检」）。', 'status-err'); return; }
-    await execute({ kind: detectKind(state.file), blob: state.file, name: state.file.name });
+    var kind = detectKind(state.file);
+    if (kind === 'image') {
+      log('这是静态图片：把「素材类型」切到「图片序列」再生成（单张图片 = 单帧动画）。', 'status-err');
+      return;
+    }
+    await execute({ kind: kind, blob: state.file, name: state.file.name });
   }
 
   async function execute(source) {
@@ -735,6 +888,7 @@
     state.file = null;
     state.files = [];
     $('fileName').textContent = '未选择文件';
+    refreshPlacementSample();   // 清掉上一个素材的首帧，避免编辑器显示过期画面
   }
 
   function syncModulePreview() {
@@ -842,9 +996,9 @@
       pc.addEventListener('pointerup', onPlaceUp);
       pc.addEventListener('pointercancel', onPlaceUp);
     }
-    $('buildBtn').onclick = doBuild;
+    $('buildBtn').onclick = function () { doBuild().catch(function () { /* execute 里已记日志 */ }); };
     $('smokeBtn').onclick = function () {
-      execute({ kind: 'synthetic', blob: null, name: 'synthetic' }).catch(function () {});
+      execute({ kind: 'synthetic', blob: null, name: 'synthetic' }).catch(function () { /* execute 里已记日志 */ });
     };
     syncFpsHint();
     syncDescPreview();
@@ -901,6 +1055,14 @@
 
       $('fps').value = '10';
       if (qs.get('format')) $('format').value = qs.get('format') === 'jpeg' ? 'image/jpeg' : 'image/png';
+      /* fit=cover|contain|native：切换画面适配方式，验证编辑器在三种模式下的渲染 */
+      if (qs.get('fit') && ['native', 'cover', 'contain'].indexOf(qs.get('fit')) >= 0) {
+        $('fit').value = qs.get('fit');
+        syncPlaceWrap();
+        await refreshPlacementSample();
+        updatePlacementReadout();
+        renderPlacement();
+      }
       if (qs.get('part')) $('partType').value = qs.get('part') === 'c' ? 'c' : 'p';
       if (qs.get('count') !== null) $('loopCount').value = qs.get('count');
       if (qs.get('pause') !== null) $('pause').value = qs.get('pause');

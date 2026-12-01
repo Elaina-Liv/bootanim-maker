@@ -1,5 +1,5 @@
 /* Bootanim Maker - 取帧管线：把 GIF / 视频 / 图片序列 变成「屏幕尺寸的图片帧序列」。
- * 缩放语义与 ffmpeg 的 scale=...:force_original_aspect_ratio=increase + crop 一致：
+ * 缩放语义：
  * 铺满模式 = 等比放大到铺满后居中裁掉多余部分；完整模式 = 等比缩到整幅可见并补黑边。 */
 var BootanimFrames = (function () {
   'use strict';
@@ -43,7 +43,7 @@ var BootanimFrames = (function () {
     if (!isFinite(n) || n < 1) n = 1;
     if (n > MAX_FRAMES) {
       throw new Error('按 ' + fps + ' FPS 需要 ' + n + ' 帧，超过上限 ' + MAX_FRAMES +
-        ' 帧（内存/体积会失控）；请降低 FPS 或用 ffmpeg 后端分段处理');
+        ' 帧（内存/体积会失控）；请降低 FPS');
     }
     return n;
   }
@@ -54,7 +54,7 @@ var BootanimFrames = (function () {
 
   async function extractGif(blob, opts) {
     if (typeof ImageDecoder === 'undefined') {
-      throw new Error('当前浏览器不支持 ImageDecoder，无法在浏览器内解码 GIF（请用 Chrome/Edge 94+，或切到 ffmpeg 后端）');
+      throw new Error('当前浏览器不支持 ImageDecoder，无法在浏览器内解码 GIF（请用 Chrome / Edge 94+ / Via）');
     }
     var dec = new ImageDecoder({ data: await blob.arrayBuffer(), type: blob.type || 'image/gif' });
     await dec.tracks.ready;
@@ -130,11 +130,11 @@ var BootanimFrames = (function () {
       await new Promise(function (res, rej) {
         video.onloadedmetadata = function () { res(); };
         video.onerror = function () {
-          rej(new Error('浏览器无法解码该视频编码；请改用 ffmpeg 后端'));
+          rej(new Error('浏览器无法解码该视频编码'));
         };
       });
       var dur = video.duration;
-      if (!isFinite(dur) || dur <= 0) throw new Error('读不到视频时长；请改用 ffmpeg 后端');
+      if (!isFinite(dur) || dur <= 0) throw new Error('读不到视频时长');
 
       var want = planFrameCount(dur, opts.fps);
       var canvas = createCanvas(opts.w, opts.h);

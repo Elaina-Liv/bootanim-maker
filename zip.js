@@ -1,4 +1,4 @@
-/* Bootanim Maker - STORE-only ZIP 写入/读取，浏览器与 Node 后端共用同一份实现。
+/* Bootanim Maker - STORE-only ZIP 写入/读取，页面与 dev/test 的自检脚本共用同一份实现。
  * bootanimation.zip 的规范要求条目以「存储」方式打包（压缩率 0），所以这里只实现 method 0。 */
 var BootanimZip = (function () {
   'use strict';
