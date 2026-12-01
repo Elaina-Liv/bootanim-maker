@@ -5,6 +5,20 @@ var BootanimFrames = (function () {
   'use strict';
 
   var MAX_FRAMES = 1200;
+  var PAINT_INTERVAL_MS = 60;   // 最多每 60ms 让出一次，避免拖慢取帧
+
+  /* 让浏览器有机会重绘：setTimeout(0) 会回到宏任务队列 */
+  function releaseToBrowser() {
+    return new Promise(function (res) { setTimeout(res, 0); });
+  }
+
+  /* 按时间节流地让出：state = { t: 上次让出的时间戳 } */
+  function maybeRelease(state) {
+    var now = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
+    if (now - state.t < PAINT_INTERVAL_MS) return Promise.resolve();
+    state.t = now;
+    return releaseToBrowser();
+  }
 
   function createCanvas(w, h) {
     if (typeof OffscreenCanvas !== 'undefined') return new OffscreenCanvas(w, h);
@@ -63,6 +77,9 @@ var BootanimFrames = (function () {
     if (!count) throw new Error('GIF 中没有可用的帧');
 
     // 第一遍：读出每帧时长，算出目标 FPS 下要抽多少帧
+    // 这一遍占进度条前 35%，让用户一开始就能看到进度在动（原实现这一段完全不更新）
+    var paint = { t: 0 };
+    await releaseToBrowser();          // 先把 0% 画出来，再开始干活
     var durations = [], total = 0, i, r;
     for (i = 0; i < count; i++) {
       r = await dec.decode({ frameIndex: i });
@@ -71,12 +88,15 @@ var BootanimFrames = (function () {
       durations.push(d);
       total += d;
       r.image.close();
+      if (opts.onProgress) opts.onProgress((i + 1) / count * 0.35, 1);
+      await maybeRelease(paint);
     }
 
     var want = planFrameCount(total, opts.fps);
     var canvas = createCanvas(opts.w, opts.h);
     var ctx = canvas.getContext('2d', { alpha: false });
     var frames = [], next = 0, elapsed = 0;
+    paint.t = 0;
 
     // 第二遍：顺序解码，t ∈ [elapsed, elapsed+duration) 的采样点都用这一帧
     for (i = 0; i < count && frames.length < want; i++) {
@@ -86,7 +106,8 @@ var BootanimFrames = (function () {
         drawFrame(ctx, r.image, r.image.displayWidth, r.image.displayHeight, opts.w, opts.h, opts.fit, opts.transform);
         frames.push(await toBlobAsync(canvas, opts.mime, opts.quality));
         next++;
-        if (opts.onProgress) opts.onProgress(frames.length, want);
+        if (opts.onProgress) opts.onProgress(0.35 + frames.length / want * 0.65, 1);
+        await maybeRelease(paint);
       }
       elapsed = end;
       r.image.close();
@@ -140,11 +161,14 @@ var BootanimFrames = (function () {
       var canvas = createCanvas(opts.w, opts.h);
       var ctx = canvas.getContext('2d', { alpha: false });
       var frames = [];
+      var paintVideo = { t: 0 };
+      await releaseToBrowser();          // 先画出 0%
       for (var k = 0; k < want; k++) {
         await seekTo(video, Math.min(k / opts.fps, Math.max(0, dur - 0.001)));
         drawFrame(ctx, video, video.videoWidth, video.videoHeight, opts.w, opts.h, opts.fit, opts.transform);
         frames.push(await toBlobAsync(canvas, opts.mime, opts.quality));
         if (opts.onProgress) opts.onProgress(frames.length, want);
+        await maybeRelease(paintVideo);
       }
       return { frames: frames, durationSec: dur, ext: extFor(opts.mime) };
     } finally {
@@ -203,6 +227,8 @@ var BootanimFrames = (function () {
     var canvas = createCanvas(opts.w, opts.h);
     var ctx = canvas.getContext('2d', { alpha: false });
     var frames = [];
+    var paintImages = { t: 0 };
+    await releaseToBrowser();          // 先画出 0%
     for (var i = 0; i < files.length; i++) {
       var bitmap;
       try {
@@ -214,6 +240,7 @@ var BootanimFrames = (function () {
       frames.push(await toBlobAsync(canvas, opts.mime, opts.quality));
       if (bitmap.close) bitmap.close();
       if (opts.onProgress) opts.onProgress(frames.length, files.length);
+      await maybeRelease(paintImages);
     }
     return { frames: frames, durationSec: files.length / opts.fps, ext: extFor(opts.mime) };
   }
