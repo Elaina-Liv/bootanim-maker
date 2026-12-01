@@ -1,5 +1,7 @@
 # Bootanim Maker
 
+本项目由deepseek协助完成，感谢大肥鱼神力。
+哦鲸鲸！
 旅行中的我，途经此地~
 
 <img width="962" height="777" alt="image" src="https://github.com/user-attachments/assets/ac6e23db-4038-491a-852c-eaf0e2988a89" />
@@ -197,3 +199,5 @@ bootanim-maker/
 - 进入TWRP找到文件管理，找到/data/adb/目录，删除掉你刚安装的模块
 
 旅行中的我，途经此地~
+哦鲸鲸！
+
