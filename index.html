@@ -1,0 +1,339 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bootanim Maker - GIF/视频/图片序列 转 安卓 bootanimation.zip</title>
+<style>
+  :root{
+    --bg:#111318; --card:#1b1e26; --text:#eef0f4; --muted:#9aa1ae;
+    --accent:#5b8cff; --accent2:#3a6bf0; --ok:#3ecf8e; --err:#ff5d6c;
+    --warn:#f5c451; --border:#2a2e38;
+  }
+  *{box-sizing:border-box;}
+  body{
+    margin:0 auto; max-width:860px; background:var(--bg); color:var(--text);
+    font-family:"Segoe UI",-apple-system,Roboto,sans-serif;
+    padding:24px 16px 60px; font-size:14px;
+  }
+  h1{font-size:21px; margin:0 0 4px;}
+  p.sub{color:var(--muted); font-size:13px; margin:0 0 18px; line-height:1.6;}
+  .card{background:var(--card); border:1px solid var(--border); border-radius:14px; padding:16px; margin-bottom:14px;}
+  .card h2{font-size:14px; margin:0 0 12px; color:var(--accent); font-weight:600;}
+  label{display:block; font-size:12px; color:var(--muted); margin-bottom:6px;}
+  select,input[type=text],input[type=number]{
+    width:100%; padding:10px 12px; border-radius:10px; border:1px solid var(--border);
+    background:#12141a; color:var(--text); font-size:14px; margin-bottom:12px; font-family:inherit;
+  }
+  input[disabled]{opacity:.65;}
+  .row{display:flex; gap:10px;}
+  .row > div{flex:1;}
+  #drop{
+    border:2px dashed var(--border); border-radius:12px; padding:22px 14px; text-align:center;
+    color:var(--muted); cursor:pointer; transition:.15s; margin-bottom:12px; font-size:13px;
+    white-space:pre-line; line-height:1.8;
+  }
+  #drop.hover{border-color:var(--accent); color:var(--text); background:#161a22;}
+  #fileName{font-size:13px; color:var(--text); margin-bottom:12px; word-break:break-all; white-space:pre-line;}
+  button{
+    padding:12px 16px; border:none; border-radius:10px; font-size:14px;
+    font-weight:600; cursor:pointer; font-family:inherit;
+  }
+  .btn-primary{background:linear-gradient(135deg,var(--accent),var(--accent2)); color:#fff; width:100%;}
+  .btn-primary:disabled{opacity:.5; cursor:not-allowed;}
+  .btn-secondary{background:#2a2e38; color:var(--text); margin-top:10px;}
+  .btn-ghost{background:transparent; border:1px solid var(--border); color:var(--muted); font-weight:500; font-size:12px;}
+  #bar{height:6px; background:#0c0d11; border-radius:4px; overflow:hidden; margin:12px 0; display:none;}
+  #barFill{display:block; height:100%; width:0; background:linear-gradient(90deg,var(--accent),var(--ok)); transition:width .15s;}
+  #log{
+    background:#0c0d11; border:1px solid var(--border); border-radius:10px; padding:10px 12px;
+    font-family:Consolas,monospace; font-size:12px; color:#c7cbd4; white-space:pre-wrap;
+    word-break:break-all; max-height:240px; overflow:auto; display:none; line-height:1.55;
+  }
+  #log.ok{border-color:rgba(62,207,142,.5);}
+  #log.err{border-color:rgba(255,93,108,.5);}
+  pre.descbox{
+    background:#0c0d11; border:1px solid var(--border); border-radius:10px; padding:10px 12px;
+    font-family:Consolas,monospace; font-size:13px; color:#c7cbd4; margin:0 0 12px;
+    white-space:pre-wrap; overflow:auto; line-height:1.6;
+  }
+  .checkline{display:flex; gap:8px; align-items:flex-start; margin-bottom:12px; font-size:13px; color:var(--muted); cursor:pointer;}
+  .checkline input{width:auto; margin:3px 0 0;}
+  /* 画布统一外观与尺寸：摆放编辑器与结果预览保持同一规格 */
+  .screencanvas{max-width:100%; max-height:560px; border-radius:10px; border:1px solid var(--border); background:#000;}
+  .status-ok{color:var(--ok);} .status-err{color:var(--err);} .status-warn{color:var(--warn);}
+  .hint{font-size:12px; color:var(--muted); margin:-4px 0 12px; line-height:1.6;}
+  .hint.warn{color:var(--warn);}
+  #previewWrap{display:none; text-align:center;}
+  #out{display:none;}
+  .badge{display:inline-block; padding:2px 8px; border-radius:20px; font-size:11px; background:#2a2e38; color:var(--muted); margin-left:6px;}
+  .badge.ok{background:rgba(62,207,142,.15); color:var(--ok);}
+  .badge.err{background:rgba(255,93,108,.15); color:var(--err);}
+  ul.notes{margin:0; padding-left:18px; color:var(--muted); font-size:12px; line-height:1.8;}
+  code{background:#0c0d11; padding:1px 5px; border-radius:4px; font-size:12px;}
+</style>
+</head>
+<body>
+
+<h1>Bootanim Maker</h1>
+<p class="sub">旅行中的我，途经此地~</p>
+
+<div class="card">
+  <h2>1. 选择素材</h2>
+  <label for="sourceMode">素材类型</label>
+  <select id="sourceMode">
+    <option value="single">单个 GIF / 视频</option>
+    <option value="images">图片序列（多张图片 = 逐帧动画）</option>
+  </select>
+  <div id="drop">点这里选文件，或把文件拖进来
+支持：GIF（动图）· MP4（H.264 / AV1）· WebM（VP8 / VP9 / AV1）
+MKV 视内部编码而定；H.265 / HEVC、MOV、Ogg 不支持</div>
+  <input type="file" id="fileInput" accept="image/gif,video/*" hidden>
+  <div id="fileName">未选择文件</div>
+  <button class="btn-ghost" id="pickDir" style="display:none; margin-bottom:12px">选整个文件夹</button>
+  <input type="file" id="dirInput" webkitdirectory hidden>
+  <div id="seqHint" class="hint" style="display:none">
+    <b>命名规则</b>：按 <code>00</code>、<code>01</code>、<code>02</code>… 递增，两位补零；
+    超过 99 张改三位 <code>000</code>、<code>001</code>…（支持 PNG / JPG / WebP）。
+    实际顺序由本页按文件名<b>自然排序</b>决定，随后统一重排成 <code>frame_00001.png</code>，
+    所以请核对下面显示的「首张 → 末张」是否符合预期。序列模式下每张图只取一帧，动图请切回「单个 GIF / 视频」。
+  </div>
+</div>
+
+<div class="card">
+  <h2>2. 输出参数</h2>
+  <label for="preset">分辨率预设（网页读不到手机屏幕，需自己选/填）</label>
+  <select id="preset">
+    <option value="1080x2400">通用 FHD+ 1080×2400 (20:9)</option>
+    <option value="1080x2340">1080×2340 (19.5:9)</option>
+    <option value="1080x1920">1080×1920 (16:9)</option>
+    <option value="1440x3200">2K 1440×3200 (20:9)</option>
+    <option value="720x1600">720×1600 (20:9)</option>
+    <option value="1280x2848">1280×2848 (22:9)</option>
+    <option value="custom">自定义…</option>
+  </select>
+  <div class="row">
+    <div>
+      <label for="width">宽 (px)</label>
+      <input type="number" id="width" value="1080" min="16" max="4320" step="1">
+    </div>
+    <div>
+      <label for="height">高 (px)</label>
+      <input type="number" id="height" value="2400" min="16" max="4320" step="1">
+    </div>
+    <div>
+      <label for="fps">FPS</label>
+      <input type="number" id="fps" value="10" min="1" max="30" step="1">
+    </div>
+  </div>
+  <label for="format">帧格式</label>
+  <select id="format">
+    <option value="image/png">PNG（推荐）</option>
+    <option value="image/jpeg">JPEG（体积小很多，兼容性略差）</option>
+  </select>
+  <label for="fit">画面适配</label>
+  <select id="fit">
+    <option value="native" selected>原尺寸显示（可拖动摆放、拉拽缩放）</option>
+    <option value="cover">铺满裁切（填满屏幕，可能裁掉边缘）</option>
+    <option value="contain">完整显示，多余部分补黑边</option>
+  </select>
+  <div id="placeWrap" style="display:none">
+    <label>摆放编辑器（拖动画面移动，拖右下角蓝色方块缩放；也可以直接填右边数值）</label>
+    <div style="display:flex; gap:18px; align-items:flex-start; flex-wrap:wrap">
+      <div style="flex:0 0 auto; text-align:center">
+        <canvas id="placeCanvas" class="screencanvas" style="touch-action:none; cursor:move"></canvas>
+      </div>
+      <div style="flex:1 1 260px; min-width:240px">
+        <p class="hint" id="placeInfo" style="margin-top:0">选择素材后这里会显示首帧，可拖动摆放</p>
+        <div class="row">
+          <div>
+            <label for="placeScale">缩放 %</label>
+            <input type="number" id="placeScale" min="1" max="1000" step="1" value="100">
+          </div>
+          <div>
+            <label for="placeW">宽 (px)</label>
+            <input type="number" id="placeW" min="8" step="1">
+          </div>
+        </div>
+        <div class="row">
+          <div>
+            <label for="placeH">高 (px)</label>
+            <input type="number" id="placeH" min="8" step="1">
+          </div>
+          <div>
+            <label for="placeX">X（左上角）</label>
+            <input type="number" id="placeX" step="1">
+          </div>
+        </div>
+        <div class="row">
+          <div>
+            <label for="placeY">Y（左上角）</label>
+            <input type="number" id="placeY" step="1">
+          </div>
+          <div>
+            <label>&nbsp;</label>
+            <button class="btn-ghost" id="placeReset" type="button" style="width:100%; padding:11px 12px">重置居中</button>
+          </div>
+        </div>
+        <label class="checkline" for="placeLock">
+          <input type="checkbox" id="placeLock" checked>
+          <span>锁定宽高比（改宽或高时自动联动；关掉可自由拉伸）</span>
+        </label>
+      </div>
+    </div>
+  </div>
+  <label for="mountPath">模块挂载路径（模块 zip 里 bootanimation.zip 放到哪里）</label>
+  <select id="mountPath">
+    <option value="product">product — /system/product/media/（默认，多数现代机型）</option>
+    <option value="system">system — /system/media/（原生 AOSP、部分老机型）</option>
+    <option value="my_product">my_product — /my_product/media/（一加 / OPPO 系）</option>
+    <option value="system_ext">system_ext — /system_ext/media/</option>
+    <option value="oem">oem — /oem/media/</option>
+    <option value="all">all — 全覆盖 5 个候选路径（不确定就选这个，体积约 5 倍）</option>
+    <option value="custom">custom — 自行输入（明确知道自己在哪的用户）</option>
+  </select>
+  <div id="mountCustomWrap" style="display:none">
+    <label for="mountPathCustom">手机上的 bootanimation.zip 完整路径</label>
+    <input type="text" id="mountPathCustom" placeholder="/my_product/media/bootanimation.zip">
+    <p class="hint" id="mountResolved" style="margin-top:-6px"></p>
+  </div>
+  <div id="mountWarn" class="hint warn" style="display:none; margin-top:-6px">
+    ⚠ 全覆盖会把同一份动画放进 5 个路径，模块 zip 体积约为单路径的 5 倍（PNG 帧尤其明显）。
+    知道确切路径时选对应单项更省空间。
+  </div>
+  <p class="hint" style="margin-top:-6px">
+    手机实际读哪个路径要先查，用 adb 看哪个文件存在即可：
+    <code>adb shell ls -l /system/media/bootanimation.zip /product/media/bootanimation.zip /my_product/media/bootanimation.zip /system_ext/media/bootanimation.zip /oem/media/bootanimation.zip</code><br>
+    放错位置不会损坏系统，只是动画不生效（开机仍是原动画）。
+  </p>
+  <p class="hint" id="fpsHint">建议 10–15 FPS：安卓开机时序卡得紧，超过 17 FPS 容易卡顿或动画冻结。</p>
+  <p class="hint" id="seqFpsHint" style="display:none">
+    图片序列模式下 <b>帧数 = 图片张数</b>，FPS 只决定播放速度（10 张 @ 10fps = 1 秒）。
+  </p>
+</div>
+
+<div class="card">
+  <h2>3. desc.txt 参数</h2>
+  <p class="hint" style="margin-top:-4px">
+    <code>desc.txt</code> 是启动动画的说明书：第一行 <code>宽 高 FPS</code>，之后每行描述一个播放段。
+    本工具只生成一段，目录名固定为 <code>part0</code>；下面改的值会原样写进这个文件。
+  </p>
+
+  <div class="row">
+    <div>
+      <label for="partType">播放方式（类型）</label>
+      <select id="partType">
+        <option value="p">p — 收到「启动完成」就提前退出（默认）</option>
+        <option value="c">c — 播完指定遍数，启动已完成也不中断</option>
+      </select>
+    </div>
+    <div>
+      <label for="loopCount">播放遍数（count）</label>
+      <input type="number" id="loopCount" value="0" min="0" max="9999" step="1">
+    </div>
+    <div>
+      <label for="pause">循环间停顿（pause）</label>
+      <input type="number" id="pause" value="0" min="0" max="999" step="1">
+    </div>
+  </div>
+
+  <p class="hint">
+    <b>p</b>：系统的「启动已完成」信号一到就结束该段——开机动画的标准用法。<br>
+    <b>c</b>：忽略这个信号，强制播完全部遍数；用在必须完整展示的段上，代价是可能拖长开机时间。<br>
+    <b>count</b>：该段循环多少遍，<b>0 表示无限循环</b>（配合 <code>p</code> 就是「一直播到开机完成」）。<br>
+    <b>pause</b>：每遍之间停顿多少<b>帧</b>。安卓源码里按 <code>pause × 单帧时长</code> 计算，
+    所以实际秒数约等于 <code>pause ÷ FPS</code>（例如 20fps 下 pause=10 约停 0.5 秒）；0 表示不停顿。
+    各厂商实现可能不同，建议刷入后按观感微调。
+  </p>
+
+  <label class="checkline" for="descProgress">
+    <input type="checkbox" id="descProgress">
+    <span>第一行追加 <code>1</code> 以启用系统进度显示（Android 12+；老系统会忽略这个多余的数）</span>
+  </label>
+
+  <div id="descWarn" class="hint warn" style="display:none">
+    ⚠ 当前是 <code>c</code> + <code>0</code>：该段会无限循环且不响应「启动完成」，开机画面可能停留很久。
+  </div>
+
+  <label>即将写入的 desc.txt（行尾为 CRLF）</label>
+  <pre class="descbox" id="descPreview">—</pre>
+</div>
+
+<div class="card">
+  <h2>4. 模块信息（module.prop）</h2>
+  <p class="hint" style="margin-top:-4px">
+    模块 zip 里带的就是这份 <code>module.prop</code>：Magisk / KernelSU 里显示的模块名、版本、作者、描述都由它决定。
+    其中 <code>id</code> 决定模块在手机上的安装目录 <code>/data/adb/modules/&lt;id&gt;</code>——改 id 等于装成另一个模块（旧的那个不会自动删除）。
+  </p>
+
+  <div class="row">
+    <div>
+      <label for="modId">模块 ID（相当于包名）</label>
+      <input type="text" id="modId" value="bootanimmaker" placeholder="bootanimmaker">
+    </div>
+    <div>
+      <label for="modVersionCode">versionCode（整数，越大越新）</label>
+      <input type="number" id="modVersionCode" value="1" min="1" max="2147483647" step="1">
+    </div>
+  </div>
+  <div class="row">
+    <div>
+      <label for="modName">显示名称</label>
+      <input type="text" id="modName" value="Bootanim Maker">
+    </div>
+    <div>
+      <label for="modVersion">版本号（version）</label>
+      <input type="text" id="modVersion" value="v1.0">
+    </div>
+  </div>
+  <label for="modAuthor">作者</label>
+  <input type="text" id="modAuthor" value="Bootanim Maker">
+  <label for="modDesc">描述</label>
+  <input type="text" id="modDesc" placeholder="留空 = 自动写入「由 Bootanim Maker Web 生成：N 帧 宽x高 FPSfps 启动动画，覆盖 …」">
+  <p class="hint" style="margin-top:-6px">
+    ID 规则：小写字母开头，只能用小写字母、数字、<code>.</code> <code>_</code> <code>-</code>，最长 64 位。
+    描述留空时会自动带上帧数、分辨率与挂载路径，方便日后在手机上认出来。
+  </p>
+
+  <label>即将写入的 module.prop</label>
+  <pre class="descbox" id="modPreview">—</pre>
+</div>
+
+<div class="card">
+  <h2>5. 生成</h2>
+  <button class="btn-primary" id="buildBtn">生成启动动画</button>
+  <div id="bar"><i id="barFill"></i></div>
+  <div id="log"></div>
+  <div id="previewWrap" style="margin-top:14px">
+    <label>预览（按目标 FPS 播放）</label>
+    <canvas id="preview" class="screencanvas"></canvas>
+  </div>
+</div>
+
+<div class="card" id="out">
+  <h2>6. 下载</h2>
+  <button class="btn-secondary" id="dlBoot" style="width:100%">下载 bootanimation.zip</button>
+  <button class="btn-secondary" id="dlModule" style="width:100%">下载可刷入的 Magisk / KernelSU 模块 zip</button>
+  <p class="hint" style="margin-top:12px">
+    模块 zip 里已含 <code>module.prop</code>、<code>META-INF</code> 安装脚本和
+    <code>system/product/media/bootanimation.zip</code>，手机上「Magisk → 模块 → 从本地安装」刷入后重启即可。
+  </p>
+</div>
+
+<div class="card">
+  <h2>说明与限制</h2>
+  <ul class="notes">
+    <li>没有素材时可以先点 <button class="btn-ghost" id="smokeBtn">用合成动画自检</button> 验证整条链路。</li>
+    <li>帧数 = 素材时长 × FPS，上限 1200 帧；1080×2400 的 PNG 一帧约几百 KB，长时间素材体积会很大。</li>
+    <li>图片序列：张数即帧数（上限 1200 张），顺序按文件名自然排序后重排，无需自己改名为 <code>frame_00001</code>。</li>
+    <li>纯浏览器方式不读手机屏幕，也不碰 <code>/data/adb</code>；产物由你手动下载。</li>
+    <li>浏览器解不了的编码（H.265 / AV1 等）目前不支持——请先用外部工具转成 H.264 MP4 或图片序列。</li>
+  </ul>
+</div>
+
+<script src="zip.js"></script>
+<script src="frames.js"></script>
+<script src="module-template.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,7 @@
+﻿# 本地开发目录（模板源文件 / 打包工具 / 回归测试），不随仓库发布
+dev/
+
+# 其它本地缓存
+node_modules/
+.npm-cache/
+test/out/
