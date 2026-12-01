@@ -4,7 +4,7 @@
 var BootanimFrames = (function () {
   'use strict';
 
-  var MAX_FRAMES = 1200;
+  var MAX_FRAMES = 1800;
   var PAINT_INTERVAL_MS = 60;   // 最多每 60ms 让出一次，避免拖慢取帧
 
   /* 让浏览器有机会重绘：setTimeout(0) 会回到宏任务队列 */
@@ -52,12 +52,14 @@ var BootanimFrames = (function () {
     ctx.drawImage(src, (w - dw) / 2, (h - dh) / 2, dw, dh);
   }
 
-  function planFrameCount(durationSec, fps) {
+  /* maxFrames 为 Infinity 表示"已解除帧数上限" */
+  function planFrameCount(durationSec, fps, maxFrames) {
     var n = Math.round(durationSec * fps);
     if (!isFinite(n) || n < 1) n = 1;
-    if (n > MAX_FRAMES) {
-      throw new Error('按 ' + fps + ' FPS 需要 ' + n + ' 帧，超过上限 ' + MAX_FRAMES +
-        ' 帧（内存/体积会失控）；请降低 FPS');
+    var cap = (maxFrames === undefined) ? MAX_FRAMES : maxFrames;
+    if (isFinite(cap) && n > cap) {
+      throw new Error('按 ' + fps + ' FPS 需要 ' + n + ' 帧，超过上限 ' + cap +
+        ' 帧（内存/体积会失控）；请降低 FPS，或勾选「解除帧数上限」');
     }
     return n;
   }
@@ -92,7 +94,7 @@ var BootanimFrames = (function () {
       await maybeRelease(paint);
     }
 
-    var want = planFrameCount(total, opts.fps);
+    var want = planFrameCount(total, opts.fps, opts.maxFrames);
     var canvas = createCanvas(opts.w, opts.h);
     var ctx = canvas.getContext('2d', { alpha: false });
     var frames = [], next = 0, elapsed = 0;
@@ -157,7 +159,7 @@ var BootanimFrames = (function () {
       var dur = video.duration;
       if (!isFinite(dur) || dur <= 0) throw new Error('读不到视频时长');
 
-      var want = planFrameCount(dur, opts.fps);
+      var want = planFrameCount(dur, opts.fps, opts.maxFrames);
       var canvas = createCanvas(opts.w, opts.h);
       var ctx = canvas.getContext('2d', { alpha: false });
       var frames = [];
@@ -221,8 +223,9 @@ var BootanimFrames = (function () {
   /* 图片序列：一张图 = 一帧，不按 FPS 重采样（FPS 只决定 desc.txt 里播多快） */
   async function extractImages(files, opts) {
     if (!files || !files.length) throw new Error('没有可用的图片');
-    if (files.length > MAX_FRAMES) {
-      throw new Error('图片共 ' + files.length + ' 张，超过上限 ' + MAX_FRAMES + ' 张');
+    var imgCap = (opts.maxFrames === undefined) ? MAX_FRAMES : opts.maxFrames;
+    if (isFinite(imgCap) && files.length > imgCap) {
+      throw new Error('图片共 ' + files.length + ' 张，超过上限 ' + imgCap + ' 张；可勾选「解除帧数上限」');
     }
     var canvas = createCanvas(opts.w, opts.h);
     var ctx = canvas.getContext('2d', { alpha: false });

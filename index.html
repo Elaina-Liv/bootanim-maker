@@ -124,9 +124,18 @@ MKV 视内部编码而定；H.265 / HEVC、MOV、Ogg 不支持</div>
     </div>
     <div>
       <label for="fps">FPS</label>
-      <input type="number" id="fps" value="10" min="1" max="30" step="1">
+      <input type="number" id="fps" value="10" min="1" max="60" step="1">
     </div>
   </div>
+  <label style="display:flex; align-items:center; gap:8px; margin:-4px 0 10px; cursor:pointer">
+    <input type="checkbox" id="fpsUnlock" style="width:auto; margin:0">
+    解除帧率限制（允许填写超过 60 FPS；开机动画可能卡顿甚至卡死，慎用）
+  </label>
+  <label style="display:flex; align-items:center; gap:8px; margin:-4px 0 10px; cursor:pointer">
+    <input type="checkbox" id="framesUnlock" style="width:auto; margin:0">
+    解除帧数上限（允许超过 1800 帧；内存与产物体积成倍增长，可能导致浏览器崩溃）
+  </label>
+  <p class="hint" id="framesHint">帧数上限 1800（= 60fps × 30 秒）；视频/GIF 的帧数 = 时长 × FPS。</p>
   <label for="format">帧格式</label>
   <select id="format">
     <option value="image/png">PNG（推荐）</option>
@@ -202,7 +211,7 @@ MKV 视内部编码而定；H.265 / HEVC、MOV、Ogg 不支持</div>
     <code>adb shell ls -l /system/media/bootanimation.zip /product/media/bootanimation.zip /my_product/media/bootanimation.zip /system_ext/media/bootanimation.zip /oem/media/bootanimation.zip</code><br>
     放错位置不会损坏系统，只是动画不生效（开机仍是原动画）。
   </p>
-  <p class="hint" id="fpsHint">建议 10–15 FPS：安卓开机时序卡得紧，超过 17 FPS 容易卡顿或动画冻结。</p>
+  <p class="hint" id="fpsHint">推荐 10–30 FPS：安卓开机时序卡得紧，超过 30 FPS 容易卡顿或动画冻结。上限 60 FPS。</p>
   <p class="hint" id="seqFpsHint" style="display:none">
     图片序列模式下 <b>帧数 = 图片张数</b>，FPS 只决定播放速度（10 张 @ 10fps = 1 秒）。
   </p>
@@ -320,8 +329,8 @@ MKV 视内部编码而定；H.265 / HEVC、MOV、Ogg 不支持</div>
   <h2>说明与限制</h2>
   <ul class="notes">
     <li>没有素材时可以先点 <button class="btn-ghost" id="smokeBtn">用合成动画自检</button> 验证整条链路。</li>
-    <li>帧数 = 素材时长 × FPS，上限 1200 帧；1080×2400 的 PNG 一帧约几百 KB，长时间素材体积会很大。</li>
-    <li>图片序列：张数即帧数（上限 1200 张），顺序按文件名自然排序后重排，无需自己改名为 <code>frame_00001</code>。</li>
+    <li>帧数 = 素材时长 × FPS，上限 1800 帧（60fps × 30 秒）；1080×2400 的 PNG 一帧约几百 KB，长时间素材体积会很大。</li>
+    <li>图片序列：张数即帧数（上限 1800 张），顺序按文件名自然排序后重排，无需自己改名为 <code>frame_00001</code>。</li>
     <li>纯浏览器方式不读手机屏幕，也不碰 <code>/data/adb</code>；产物由你手动下载。</li>
     <li>浏览器解不了的编码（H.265 / AV1 等）目前不支持——请先用外部工具转成 H.264 MP4 或图片序列。</li>
   </ul>

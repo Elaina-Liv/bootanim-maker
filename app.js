@@ -12,6 +12,11 @@
     previewTimer: 0
   };
 
+  /* 帧率与帧数的默认上限：两个「解除限制」复选框可各自放开 */
+  var FPS_MAX = 60;              // 未勾选「解除帧率限制」时的 FPS 上限
+  var FPS_RECOMMEND_MAX = 30;    // 推荐区间上限，超过即提示
+  var FRAMES_MAX = 1800;         // 未勾选「解除帧数上限」时的帧数上限（= 60fps × 30 秒）
+
   /* 模块 zip 内部的放置路径 -> 手机上的实际生效路径（Magisk 逐个分区叠加） */
   var MOUNT_PATHS = {
     product: ['system/product/media/bootanimation.zip'],
@@ -379,6 +384,8 @@
       w: parseInt($('width').value, 10),
       h: parseInt($('height').value, 10),
       fps: parseInt($('fps').value, 10),
+      fpsUnlocked: $('fpsUnlock').checked,
+      framesUnlocked: $('framesUnlock').checked,
       mime: $('format').value,
       quality: $('format').value === 'image/jpeg' ? 0.92 : undefined,
       fit: $('fit').value,
@@ -398,7 +405,10 @@
       s.mountPaths = MOUNT_PATHS[s.mount];
     }
     if (!(s.w >= 16 && s.w <= 4320) || !(s.h >= 16 && s.h <= 4320)) throw new Error('分辨率需在 16–4320 之间');
-    if (!(s.fps >= 1 && s.fps <= 30)) throw new Error('FPS 需在 1–30 之间');
+    if (!(s.fps >= 1)) throw new Error('FPS 必须是 ≥ 1 的整数');
+    if (!s.fpsUnlocked && s.fps > FPS_MAX) {
+      throw new Error('FPS 上限为 ' + FPS_MAX + '；确实需要更高，请勾选「解除帧率限制」');
+    }
     if (!(s.loopCount >= 0 && s.loopCount <= 9999)) throw new Error('播放遍数需在 0–9999 之间');
     if (!(s.pause >= 0 && s.pause <= 999)) throw new Error('循环间停顿需在 0–999 之间');
     if (s.fit === 'native' && place.loaded) {
@@ -497,6 +507,7 @@
     /* 全部在浏览器内取帧：GIF 走 ImageDecoder，视频走 <video> 逐帧 seek，图片序列走 createImageBitmap */
     var opts = {
       w: s.w, h: s.h, fps: s.fps, mime: s.mime, quality: s.quality, fit: s.fit, transform: s.transform,
+      maxFrames: s.framesUnlocked ? Infinity : FRAMES_MAX,
       onProgress: function (d, t) { progress(d, t); }
     };
     var extracted;
@@ -573,12 +584,12 @@
     state.previewBitmaps = [];
   }
 
-  /* ---------- 预览内存策略：只有一条线 700MB ----------
-   * 1) 原分辨率 + 全部帧 ≤ 700MB → 原样播放（与成品完全一致）
-   * 2) 否则先降分辨率（不低于原分辨率 50%），仍播全部帧，内存压到 ≤700MB
-   * 3) 若降到 50% 仍超 700MB      → 在此基础上等间隔抽样，最终 ≤700MB
+  /* ---------- 预览内存策略：只有一条线 900MB ----------
+   * 1) 原分辨率 + 全部帧 ≤ 900MB → 原样播放（与成品完全一致）
+   * 2) 否则先降分辨率（不低于原分辨率 50%），仍播全部帧，内存压到 ≤900MB
+   * 3) 若降到 50% 仍超 900MB      → 在此基础上等间隔抽样，最终 ≤900MB
    * 抽样/降分辨率只影响预览观感，成品 zip 始终包含全部帧与原始分辨率。 */
-  var PREVIEW_HARD_CAP = 700 * 1024 * 1024;
+  var PREVIEW_HARD_CAP = 900 * 1024 * 1024;
   var PREVIEW_MIN_SCALE = 0.5;
   var BYTES_PER_PIXEL = 4;
 
@@ -933,13 +944,44 @@
 
   function syncFpsHint() {
     var fps = parseInt($('fps').value, 10);
+    var unlocked = $('fpsUnlock').checked;
     var el = $('fpsHint');
-    if (isFinite(fps) && fps > 17) {
+    if (!isFinite(fps)) {
+      el.className = 'hint';
+      el.textContent = '推荐 10–30 FPS：安卓开机时序卡得紧，超过 30 FPS 容易卡顿或动画冻结。';
+      return;
+    }
+    if (unlocked && fps > FPS_MAX) {
       el.className = 'hint warn';
-      el.textContent = '⚠ ' + fps + ' FPS 超过建议上限 17：安卓开机时序容易卡顿或动画冻结，建议 10–15。';
+      el.textContent = '⚠ 已解除帧率限制：' + fps + ' FPS 远超推荐值，安卓开机极易卡顿或冻结。';
+    } else if (fps > FPS_RECOMMEND_MAX) {
+      el.className = 'hint warn';
+      el.textContent = '⚠ ' + fps + ' FPS 超过推荐上限 ' + FPS_RECOMMEND_MAX +
+        '：安卓开机时序容易卡顿或动画冻结，推荐 10–30。';
     } else {
       el.className = 'hint';
-      el.textContent = '建议 10–15 FPS：安卓开机时序卡得紧，超过 17 FPS 容易卡顿或动画冻结。';
+      el.textContent = '推荐 10–30 FPS：安卓开机时序卡得紧，超过 30 FPS 容易卡顿或动画冻结。' +
+        (unlocked ? '（已解除帧率限制，可填更高）' : '上限 ' + FPS_MAX + ' FPS。');
+    }
+  }
+
+  /* 解除帧率限制时去掉输入框的 max，让浏览器不再拦 */
+  function syncFpsInputLimits() {
+    var input = $('fps');
+    if ($('fpsUnlock').checked) input.removeAttribute('max');
+    else input.max = String(FPS_MAX);
+  }
+
+  function syncFramesHint() {
+    var el = $('framesHint');
+    if (!el) return;
+    if ($('framesUnlock').checked) {
+      el.className = 'hint warn';
+      el.textContent = '⚠ 已解除帧数上限：帧数 = 时长 × FPS 不再受限，内存、产物体积与刷机风险都会显著上升，' +
+        '浏览器也可能崩溃。';
+    } else {
+      el.className = 'hint';
+      el.textContent = '帧数上限 ' + FRAMES_MAX + '（= 60fps × 30 秒）；视频/GIF 的帧数 = 时长 × FPS。';
     }
   }
 
@@ -975,6 +1017,8 @@
       renderPlacement();
     };
     $('fps').oninput = function () { syncFpsHint(); syncDescPreview(); };
+    $('fpsUnlock').onchange = function () { syncFpsInputLimits(); syncFpsHint(); };
+    $('framesUnlock').onchange = syncFramesHint;
     $('partType').onchange = syncDescPreview;
     $('loopCount').oninput = $('pause').oninput = syncDescPreview;
     $('descProgress').onchange = syncDescPreview;
@@ -1000,7 +1044,9 @@
     $('smokeBtn').onclick = function () {
       execute({ kind: 'synthetic', blob: null, name: 'synthetic' }).catch(function () { /* execute 里已记日志 */ });
     };
+    syncFpsInputLimits();
     syncFpsHint();
+    syncFramesHint();
     syncDescPreview();
     syncMountPicker();
     syncModulePreview();
@@ -1054,6 +1100,12 @@
       }
 
       $('fps').value = '10';
+      if (qs.get('fps')) $('fps').value = qs.get('fps');
+      if (qs.get('unlock')) $('fpsUnlock').checked = true;
+      if (qs.get('frames')) $('framesUnlock').checked = true;
+      syncFpsInputLimits();
+      syncFpsHint();
+      syncFramesHint();
       if (qs.get('format')) $('format').value = qs.get('format') === 'jpeg' ? 'image/jpeg' : 'image/png';
       /* fit=cover|contain|native：切换画面适配方式，验证编辑器在三种模式下的渲染 */
       if (qs.get('fit') && ['native', 'cover', 'contain'].indexOf(qs.get('fit')) >= 0) {
