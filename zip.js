@@ -19,6 +19,22 @@ var BootanimZip = (function () {
     return (c ^ 0xFFFFFFFF) >>> 0;
   }
 
+  /* 增量 CRC：crc 传上一片的中间值（初始 0xFFFFFFFF），返回新的中间值 */
+  function crc32Update(crc, u8) {
+    var c = crc;
+    for (var i = 0; i < u8.length; i++) c = CRC_TABLE[(c ^ u8[i]) & 0xFF] ^ (c >>> 8);
+    return c;
+  }
+
+  function crc32Finish(crc) {
+    return (crc ^ 0xFFFFFFFF) >>> 0;
+  }
+
+  /* 让出线程（浏览器可重绘；Node 下同样可用） */
+  function yieldToUI() {
+    return new Promise(function (res) { setTimeout(res, 0); });
+  }
+
   function utf8(s) {
     return new TextEncoder().encode(s);
   }
@@ -99,21 +115,50 @@ var BootanimZip = (function () {
 
   /* entries: [{name, blob?, data?, isDir?}]
    * 返回 {parts, size, entries, method}: parts 给浏览器 new Blob(parts)，Node 用 Buffer.concat。 */
-  async function zipStore(entries) {
+  async function zipStore(entries, onProgress) {
     var dt = dosDateTime(new Date());
     var parts = [], central = [], offset = 0;
-    for (var i = 0; i < entries.length; i++) {
-      var e = entries[i];
-      var bytes = e.data !== undefined
-        ? asBytes(e.data)
-        : new Uint8Array(await e.blob.arrayBuffer());
-      var crc = crc32(bytes);
-      var name = utf8(e.name);
-      var lh = localHeader(name, crc, bytes.length, dt);
+    var CHUNK = 4 * 1024 * 1024;   // 4 MB 一片：内存峰值与让步粒度都按这个走
+    var totalBytes = 0, doneBytes = 0, i;
+    for (i = 0; i < entries.length; i++) {
+      totalBytes += entries[i].data !== undefined
+        ? asBytes(entries[i].data).length
+        : (entries[i].blob ? entries[i].blob.size : 0);
+    }
+    for (i = 0; i < entries.length; i++) {
+      var e = entries[i], size, crc, name, lh;
+      if (e.data !== undefined) {
+        var bytes = asBytes(e.data);
+        size = bytes.length;
+        crc = crc32(bytes);
+        doneBytes += size;
+        if (onProgress) onProgress(doneBytes, totalBytes);
+        name = utf8(e.name);
+        lh = localHeader(name, crc, size, dt);
+        parts.push(lh);
+        parts.push(bytes);
+        central.push({ name: name, crc: crc, size: size, offset: offset, isDir: !!e.isDir });
+        offset += lh.length + size;
+        continue;
+      }
+      /* Blob 条目（帧 / 整份 boot zip）：分片读、逐片算 CRC、片间让出线程。
+         这样避免"整包读入 + 整包同步 CRC"在移动端造成秒级卡顿和内存峰值。 */
+      size = e.blob.size;
+      var acc = 0xFFFFFFFF;
+      for (var off = 0; off < size; off += CHUNK) {
+        var part = new Uint8Array(await e.blob.slice(off, Math.min(off + CHUNK, size)).arrayBuffer());
+        acc = crc32Update(acc, part);
+        doneBytes += part.length;
+        if (onProgress) onProgress(doneBytes, totalBytes);
+        await yieldToUI();
+      }
+      crc = crc32Finish(acc);
+      name = utf8(e.name);
+      lh = localHeader(name, crc, size, dt);
       parts.push(lh);
-      parts.push(e.data !== undefined ? bytes : e.blob); // Blob 直接进 parts，避免整包驻留内存
-      central.push({ name: name, crc: crc, size: bytes.length, offset: offset, isDir: !!e.isDir });
-      offset += lh.length + bytes.length;
+      parts.push(e.blob);           // Blob 仍然只引用，不驻留内存
+      central.push({ name: name, crc: crc, size: size, offset: offset, isDir: !!e.isDir });
+      offset += lh.length + size;
     }
     var cdOffset = offset;
     var cdBytes = concat(central.map(function (c) { return centralHeader(c, dt); }));
@@ -212,6 +257,8 @@ var BootanimZip = (function () {
 
   return {
     crc32: crc32,
+    crc32Update: crc32Update,
+    crc32Finish: crc32Finish,
     zipStore: zipStore,
     zipInfo: zipInfo,
     readEntry: readEntry,

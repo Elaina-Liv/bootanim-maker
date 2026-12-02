@@ -17,6 +17,22 @@
   var FPS_RECOMMEND_MAX = 30;    // 推荐区间上限，超过即提示
   var FRAMES_MAX = 1800;         // 未勾选「解除帧数上限」时的帧数上限（= 60fps × 30 秒）
 
+  /* ?video=auto|seek|play：视频取帧策略。auto = 先测 seek 耗时再选（PC 走 seek 不变慢） */
+  var VIDEO_MODE = (function () {
+    try {
+      var v = new URLSearchParams(location.search).get('video');
+      return (v === 'seek' || v === 'play') ? v : 'auto';
+    } catch (e) { return 'auto'; }
+  })();
+
+  /* ?rate=1|2|4|6：播放取帧倍速，默认 4（真机实测的最佳点） */
+  var VIDEO_RATE = (function () {
+    try {
+      var r = parseFloat(new URLSearchParams(location.search).get('rate'));
+      return (isFinite(r) && r >= 1 && r <= 8) ? r : 4;
+    } catch (e) { return 4; }
+  })();
+
   /* 模块 zip 内部的放置路径 -> 手机上的实际生效路径（Magisk 逐个分区叠加） */
   var MOUNT_PATHS = {
     product: ['system/product/media/bootanimation.zip'],
@@ -53,6 +69,11 @@
     $('barFill').style.width = Math.round((done / total) * 100) + '%';
   }
 
+  /* 让出线程，让浏览器有机会重绘进度条（尤其在移动端 WebView 上） */
+  function yieldUI() {
+    return new Promise(function (res) { setTimeout(res, 0); });
+  }
+
   /* 自行输入：用户填手机上的完整路径；模块内路径 = 去掉开头斜杠的同名路径
    * （Magisk 把模块根目录映射到 /，所以 /my_product/media/x 对应模块内 my_product/media/x） */
   function resolveCustomMount(raw) {
@@ -71,8 +92,9 @@
   var place = {
     canvas: null, ctx: null, sample: null,
     naturalW: 0, naturalH: 0,
-    x: 0, y: 0, w: 0, h: 0,
-    lock: true, drag: null, loaded: false
+    x: 0, y: 0, w: 0, h: 0, angle: 0,
+    flipH: false, flipV: false,
+    lock: true, drag: null, loaded: false, autoFit: null
   };
 
   function currentSource() {
@@ -136,7 +158,6 @@
   }
 
   function syncPlaceWrap() {
-    var fit = $('fit').value;
     $('placeWrap').style.display = 'block';
     var canvas = $('placeCanvas');
     var w = parseInt($('width').value, 10) || 1;
@@ -148,41 +169,92 @@
     place.canvas = canvas;
     place.ctx = canvas.getContext('2d');
     syncPlaceTip();
-    syncPlaceInputsDisabled();
+    /* 最后一次操作是一键适配、之后没手动改过时，分辨率变了就跟着重算 */
+    if (place.loaded && place.autoFit) applyFitTarget(place.autoFit);
+    syncPlaceInputs();
   }
 
-  /* 标题随适配方式变化，说明这一屏看到的是什么 */
+  /* 编辑器标题：说明可以怎么操作 */
   function syncPlaceTip() {
     var tip = $('placeTip');
     if (!tip) return;
-    var fit = $('fit').value;
-    tip.textContent = fit === 'native'
-      ? '摆放编辑器（拖动画面移动，拖右下角蓝色方块缩放；也可以直接填右边数值）'
-      : fit === 'cover'
-        ? '预览：铺满裁切（等比放大到铺满屏幕，超出部分被裁掉；位置/尺寸由该方式自动计算）'
-        : '预览：完整显示（等比缩到整幅可见，多余部分补黑边；位置/尺寸由该方式自动计算）';
+    tip.textContent = '摆放编辑器：拖动画面移动、拖右下角方块缩放、拖顶部圆圈旋转、勾选镜像翻转，' +
+      '也可以直接填右边数值；下方按钮按“当前的旋转/翻转”一键贴合，之后仍可继续调整。';
   }
 
-  /* 非「原尺寸显示」时，摆放数值没有意义，置灰避免误解 */
-  function syncPlaceInputsDisabled() {
-    var disabled = $('fit').value !== 'native';
-    ['placeScale', 'placeW', 'placeH', 'placeX', 'placeY', 'placeReset'].forEach(function (id) {
-      var el = $(id);
-      if (el) el.disabled = disabled;
-    });
-    var lock = $('placeLock');
-    if (lock) lock.disabled = disabled;
+  /* 角度归一到 [0,360) */
+  function normAngle(deg) {
+    var a = Number(deg);
+    if (!isFinite(a)) return 0;
+    a = a % 360;
+    if (a < 0) a += 360;
+    return a;
+  }
+
+  function placeCenter() {
+    return { x: place.x + place.w / 2, y: place.y + place.h / 2 };
+  }
+
+  /* 画布坐标 -> 以素材框中心为原点、未旋转的局部坐标 */
+  function toLocal(p) {
+    var c = placeCenter();
+    var rad = -place.angle * Math.PI / 180;
+    var dx = p.x - c.x, dy = p.y - c.y;
+    return {
+      x: dx * Math.cos(rad) - dy * Math.sin(rad),
+      y: dx * Math.sin(rad) + dy * Math.cos(rad)
+    };
+  }
+
+  /* 旋转手柄在素材框上边缘外侧，跟随旋转 */
+  function rotateHandlePos() {
+    var c = placeCenter();
+    var rad = place.angle * Math.PI / 180;
+    var d = place.h / 2 + handleSize() * 1.6;
+    return { x: c.x + Math.sin(rad) * d, y: c.y - Math.cos(rad) * d };
+  }
+
+  /* 一键贴合：按"当前的旋转角度"计算，翻转不影响结果（对称）
+   * native  = 100% 原尺寸居中
+   * contain = 整幅可见：按旋转后的外接框取 min 缩放
+   * cover   = 铺满不留黑边：保证旋转后的素材矩形完全覆盖屏幕四角 */
+  function applyFitTarget(kind) {
+    if (!place.canvas) return;
+    var W = place.canvas.width, H = place.canvas.height;
+    var sw = place.naturalW || W, sh = place.naturalH || H;
+    var rad = place.angle * Math.PI / 180;
+    var cosA = Math.abs(Math.cos(rad)), sinA = Math.abs(Math.sin(rad));
+    var scale = 1;
+    if (kind === 'contain') {
+      var bw = sw * cosA + sh * sinA;
+      var bh = sw * sinA + sh * cosA;
+      scale = Math.min(W / bw, H / bh);
+    } else if (kind === 'cover') {
+      scale = Math.max((W * cosA + H * sinA) / sw, (W * sinA + H * cosA) / sh);
+    }
+    place.w = Math.max(8, Math.round(sw * scale));
+    place.h = Math.max(8, Math.round(sh * scale));
+    place.x = Math.round((W - place.w) / 2);
+    place.y = Math.round((H - place.h) / 2);
+    place.autoFit = kind;
   }
 
   function resetPlacement() {
     if (!place.canvas) return;
-    place.w = place.naturalW || place.canvas.width;
-    place.h = place.naturalH || place.canvas.height;
-    place.x = Math.round((place.canvas.width - place.w) / 2);
-    place.y = Math.round((place.canvas.height - place.h) / 2);
+    place.angle = 0;
+    place.flipH = false;
+    place.flipV = false;
+    applyFitTarget('native');
+    syncFlipInputs();
     syncPlaceInputs();
     updatePlacementReadout();
     renderPlacement();
+  }
+
+  /* 镜像/翻转勾选框与状态同步 */
+  function syncFlipInputs() {
+    if ($('placeMirror')) $('placeMirror').checked = !!place.flipH;
+    if ($('placeFlipV')) $('placeFlipV').checked = !!place.flipV;
   }
 
   function renderPlacement() {
@@ -194,26 +266,36 @@
     ctx.imageSmoothingEnabled = true;
     ctx.imageSmoothingQuality = 'high';
 
-    var fit = $('fit').value;
-    if (fit !== 'native') {
-      /* 与 frames.js 的 drawFrame 相同的算法：cover = max 缩放居中裁切，contain = min 缩放居中留黑边 */
-      var sw = place.naturalW || W;
-      var sh = place.naturalH || H;
-      var scale = fit === 'contain' ? Math.min(W / sw, H / sh) : Math.max(W / sw, H / sh);
-      var dw = sw * scale;
-      var dh = sh * scale;
-      ctx.drawImage(place.sample, (W - dw) / 2, (H - dh) / 2, dw, dh);
-      return;
-    }
-
-    ctx.drawImage(place.sample, place.x, place.y, place.w, place.h);
+    var rad = place.angle * Math.PI / 180;
+    var c = placeCenter();
     var lw = Math.max(2, Math.round(W / 300));
+    var hs = handleSize();
+
+    ctx.save();
+    ctx.translate(c.x, c.y);
+    ctx.rotate(rad);
+    /* 翻转只作用于素材本身；选框与手柄保持在旋转后的坐标系里，
+       这样它们的位置与 onPlaceDown 的命中判定始终一致 */
+    ctx.save();
+    if (place.flipH || place.flipV) ctx.scale(place.flipH ? -1 : 1, place.flipV ? -1 : 1);
+    ctx.drawImage(place.sample, -place.w / 2, -place.h / 2, place.w, place.h);
+    ctx.restore();
+
+    /* 选框、缩放手柄、旋转手柄都画在旋转后的坐标系里 */
     ctx.strokeStyle = '#5b8cff';
     ctx.lineWidth = lw;
-    ctx.strokeRect(place.x, place.y, place.w, place.h);
-    var hs = handleSize();
+    ctx.strokeRect(-place.w / 2, -place.h / 2, place.w, place.h);
     ctx.fillStyle = '#5b8cff';
-    ctx.fillRect(place.x + place.w - hs / 2, place.y + place.h - hs / 2, hs, hs);
+    ctx.fillRect(place.w / 2 - hs / 2, place.h / 2 - hs / 2, hs, hs);
+    var d = place.h / 2 + hs * 1.6;
+    ctx.beginPath();
+    ctx.moveTo(0, -place.h / 2);
+    ctx.lineTo(0, -d);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(0, -d, hs * 0.9, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
   }
 
   function handleSize() {
@@ -227,28 +309,20 @@
       el.textContent = canvasText + '选择素材后这里会显示首帧';
       return;
     }
-    var fit = $('fit').value;
     var sw = place.naturalW, sh = place.naturalH;
-    if (fit !== 'native') {
-      var W = place.canvas.width, H = place.canvas.height;
-      var scale = fit === 'contain' ? Math.min(W / sw, H / sh) : Math.max(W / sw, H / sh);
-      var dw = Math.round(sw * scale), dh = Math.round(sh * scale);
-      var cutX = Math.max(0, Math.round((dw - W) / 2));
-      var cutY = Math.max(0, Math.round((dh - H) / 2));
-      var barX = Math.max(0, Math.round((W - dw) / 2));
-      var barY = Math.max(0, Math.round((H - dh) / 2));
-      el.textContent = canvasText + '原始 ' + sw + '×' + sh +
-        '　缩放 ' + (Math.round(scale * 1000) / 10) + '%　绘制 ' + dw + '×' + dh +
-        (fit === 'cover'
-          ? '　裁掉：左右各 ' + cutX + 'px、上下各 ' + cutY + 'px'
-          : '　黑边：左右各 ' + barX + 'px、上下各 ' + barY + 'px');
-      return;
-    }
     var pct = sw ? Math.round((place.w / sw) * 1000) / 10 : 0;
-    el.textContent = canvasText + '原始 ' + sw + '×' + sh +
+    var presetText = place.autoFit === 'cover' ? '一键铺满　'
+      : (place.autoFit === 'contain' ? '一键完整显示　'
+        : (place.autoFit === 'native' ? '100% 居中　' : ''));
+    el.textContent = canvasText + presetText + '原始 ' + sw + '×' + sh +
       '　缩放 ' + pct + '%　绘制 ' + place.w + '×' + place.h +
       '　位置 (' + place.x + ', ' + place.y + ')' +
-      (place.lock ? '　已锁定宽高比' : '　自由宽高');
+      '　旋转 ' + Math.round(place.angle) + '°' +
+      (place.flipH || place.flipV
+        ? '　' + (place.flipH && place.flipV ? '双向翻转' : (place.flipH ? '左右镜像' : '上下翻转'))
+        : '') +
+      (place.lock ? '　已锁定宽高比' : '　自由宽高') +
+      (place.autoFit ? '　（一键值，可继续调整）' : '　（已手动调整）');
   }
 
   /* 数值输入框 <-> 画布 双向联动；except 为正在输入的那个框，避免回写打断输入 */
@@ -257,7 +331,7 @@
     var pct = place.naturalW ? Math.round((place.w / place.naturalW) * 1000) / 10 : 0;
     var pairs = [
       ['placeScale', pct], ['placeX', place.x], ['placeY', place.y],
-      ['placeW', place.w], ['placeH', place.h]
+      ['placeW', place.w], ['placeH', place.h], ['placeRot', Math.round(place.angle)]
     ];
     for (var i = 0; i < pairs.length; i++) {
       if (pairs[i][0] !== except) $(pairs[i][0]).value = pairs[i][1];
@@ -283,11 +357,17 @@
       if (v < 8) { syncPlaceInputs(id); return; }
       place.h = Math.round(v);
       if (place.lock) place.w = Math.max(8, Math.round(place.h * natW / natH));
+    } else if (id === 'placeRot') {
+      place.angle = normAngle(v);
+      /* 归一后与输入值不同（如 360→0、-1→359）时，把输入框也纠正过来 */
+      var rotShown = Math.round(place.angle);
+      if (Math.round(v) !== rotShown) $('placeRot').value = rotShown;
     } else if (id === 'placeX') {
       place.x = Math.round(v);
     } else if (id === 'placeY') {
       place.y = Math.round(v);
     }
+    place.autoFit = null;   // 任何手动修改都脱离一键值
     syncPlaceInputs(id);
     updatePlacementReadout();
     renderPlacement();
@@ -302,17 +382,24 @@
   }
 
   function onPlaceDown(e) {
-    if ($('fit').value !== 'native') return;   // 这两种适配方式由上方选项自动计算
     if (!place.loaded || !place.sample) return;
     var p = placePoint(e);
     var hs = handleSize();
-    var onHandle = Math.abs(p.x - (place.x + place.w)) <= hs && Math.abs(p.y - (place.y + place.h)) <= hs;
-    var inBody = p.x >= place.x && p.x <= place.x + place.w && p.y >= place.y && p.y <= place.y + place.h;
+    var rp = rotateHandlePos();
+    if (Math.abs(p.x - rp.x) <= hs && Math.abs(p.y - rp.y) <= hs) {
+      place.drag = { mode: 'rotate', start: p, orig: { angle: place.angle } };
+      try { place.canvas.setPointerCapture(e.pointerId); } catch (err) { /* 合成事件没有真实指针，忽略 */ }
+      e.preventDefault();
+      return;
+    }
+    var L = toLocal(p);
+    var onHandle = Math.abs(L.x - place.w / 2) <= hs && Math.abs(L.y - place.h / 2) <= hs;
+    var inBody = Math.abs(L.x) <= place.w / 2 && Math.abs(L.y) <= place.h / 2;
     if (!onHandle && !inBody) return;
     place.drag = {
       mode: onHandle ? 'resize' : 'move',
       start: p,
-      orig: { x: place.x, y: place.y, w: place.w, h: place.h }
+      orig: { x: place.x, y: place.y, w: place.w, h: place.h, angle: place.angle }
     };
     try { place.canvas.setPointerCapture(e.pointerId); } catch (err) { /* 合成事件没有真实指针，忽略 */ }
     e.preventDefault();
@@ -321,20 +408,39 @@
   function onPlaceMove(e) {
     if (!place.drag) return;
     var p = placePoint(e);
-    var dx = p.x - place.drag.start.x;
-    var dy = p.y - place.drag.start.y;
-    if (place.drag.mode === 'move') {
-      place.x = Math.round(place.drag.orig.x + dx);
-      place.y = Math.round(place.drag.orig.y + dy);
+    var o = place.drag.orig;
+
+    if (place.drag.mode === 'rotate') {
+      var c = placeCenter();
+      /* 手柄默认在正上方：用 (dx, -dy) 求角，正上方 = 0° */
+      place.angle = normAngle(Math.atan2(p.x - c.x, c.y - p.y) * 180 / Math.PI);
+    } else if (place.drag.mode === 'move') {
+      place.x = Math.round(o.x + (p.x - place.drag.start.x));
+      place.y = Math.round(o.y + (p.y - place.drag.start.y));
     } else {
-      var w = Math.max(8, Math.round(place.drag.orig.w + dx));
-      var h = Math.max(8, Math.round(place.drag.orig.h + dy));
+      /* 缩放：锚定"旋转后的左上角"，把指针投影到旋转后的局部轴上 */
+      var rad = o.angle * Math.PI / 180;
+      var cosA = Math.cos(rad), sinA = Math.sin(rad);
+      var cx0 = o.x + o.w / 2, cy0 = o.y + o.h / 2;
+      var ax = cx0 - cosA * o.w / 2 + sinA * o.h / 2;
+      var ay = cy0 - sinA * o.w / 2 - cosA * o.h / 2;
+      var dx = p.x - ax, dy = p.y - ay;
+      var lx = dx * cosA + dy * sinA;
+      var ly = -dx * sinA + dy * cosA;
+      var w = Math.max(8, Math.round(lx));
+      var h = Math.max(8, Math.round(ly));
       if (place.lock && place.naturalW > 0 && place.naturalH > 0) {
         h = Math.max(8, Math.round(w * place.naturalH / place.naturalW));
       }
+      /* 新中心 = 锚点 + R(θ)·(w/2, h/2) */
+      var ncx = ax + cosA * w / 2 - sinA * h / 2;
+      var ncy = ay + sinA * w / 2 + cosA * h / 2;
       place.w = w;
       place.h = h;
+      place.x = Math.round(ncx - w / 2);
+      place.y = Math.round(ncy - h / 2);
     }
+    place.autoFit = null;
     syncPlaceInputs();
     updatePlacementReadout();
     renderPlacement();
@@ -388,7 +494,7 @@
       framesUnlocked: $('framesUnlock').checked,
       mime: $('format').value,
       quality: $('format').value === 'image/jpeg' ? 0.92 : undefined,
-      fit: $('fit').value,
+      fit: place.autoFit || 'native',
       partType: $('partType').value === 'c' ? 'c' : 'p',
       loopCount: parseInt($('loopCount').value, 10),
       pause: parseInt($('pause').value, 10),
@@ -411,8 +517,15 @@
     }
     if (!(s.loopCount >= 0 && s.loopCount <= 9999)) throw new Error('播放遍数需在 0–9999 之间');
     if (!(s.pause >= 0 && s.pause <= 999)) throw new Error('循环间停顿需在 0–999 之间');
-    if (s.fit === 'native' && place.loaded) {
-      s.transform = { x: place.x, y: place.y, w: place.w, h: place.h };
+    /* 三种适配方式都只是预设：只要有编辑器数值就按实际值出图，fit 仅作兜底 */
+    s.rotation = normAngle(place.angle);
+    s.flipH = !!place.flipH;
+    s.flipV = !!place.flipV;
+    if (place.loaded) {
+      s.transform = {
+        x: place.x, y: place.y, w: place.w, h: place.h,
+        angle: s.rotation, flipH: s.flipH, flipV: s.flipV
+      };
     }
 
     /* module.prop 的字段：直接决定 Magisk / KernelSU 里显示的模块身份 */
@@ -448,7 +561,7 @@
     return 'part0/frame_' + String(index).padStart(5, '0') + '.' + ext;
   }
 
-  async function buildBootZip(frames, s) {
+  async function buildBootZip(frames, s, onProgress) {
     var ext = s.mime === 'image/jpeg' ? 'jpg' : 'png';
     var entries = [
       { name: 'desc.txt', data: new TextEncoder().encode(descText(s)) },
@@ -457,7 +570,7 @@
     for (var i = 0; i < frames.length; i++) {
       entries.push({ name: frameName(i + 1, ext), blob: frames[i] });
     }
-    var z = await BootanimZip.zipStore(entries);
+    var z = await BootanimZip.zipStore(entries, onProgress);
     return { blob: new Blob(z.parts, { type: 'application/zip' }), size: z.size, frameCount: frames.length, ext: ext };
   }
 
@@ -483,7 +596,7 @@
     ].join('\n') + '\n';
   }
 
-  async function buildModuleZip(bootBlob, s, frameCount) {
+  async function buildModuleZip(bootBlob, s, frameCount, onProgress) {
     var files = window.BOOTANIM_MODULE_FILES || {};
     var entries = [];
     for (var name in files) {
@@ -493,7 +606,7 @@
     }
     entries.push({ name: 'module.prop', data: new TextEncoder().encode(modulePropText(s, frameCount)) });
     s.mountPaths.forEach(function (p) { entries.push({ name: p, blob: bootBlob }); });
-    var z = await BootanimZip.zipStore(entries);
+    var z = await BootanimZip.zipStore(entries, onProgress);
     return { blob: new Blob(z.parts, { type: 'application/zip' }), size: z.size };
   }
 
@@ -507,8 +620,14 @@
     /* 全部在浏览器内取帧：GIF 走 ImageDecoder，视频走 <video> 逐帧 seek，图片序列走 createImageBitmap */
     var opts = {
       w: s.w, h: s.h, fps: s.fps, mime: s.mime, quality: s.quality, fit: s.fit, transform: s.transform,
+      rotation: s.rotation,
+      flipH: s.flipH, flipV: s.flipV,
       maxFrames: s.framesUnlocked ? Infinity : FRAMES_MAX,
-      onProgress: function (d, t) { progress(d, t); }
+      videoMode: VIDEO_MODE,
+      playbackRate: VIDEO_RATE,
+      onMode: function (info) { console.log('VIDEO_MODE ' + JSON.stringify(info)); },
+      /* 取帧占进度条 0–60% */
+      onProgress: function (d, t) { progress(d / t * 0.60, 1); }
     };
     var extracted;
     if (source.kind === 'gif') extracted = await BootanimFrames.extractGif(source.blob, opts);
@@ -517,16 +636,31 @@
     else extracted = await BootanimFrames.extractSynthetic(opts);
     frames = extracted.frames;
     ext = extracted.ext;
-    var built = await buildBootZip(frames, s);
+
+    /* 打包 boot zip 占 60–82%：逐帧/分片回报，片间已让出线程 */
+    await yieldUI();
+    var built = await buildBootZip(frames, s, function (d, t) {
+      progress(0.60 + (t ? d / t : 0) * 0.22, 1);
+    });
     var bootBlob = built.blob;
     frameCount = built.frameCount;
+    progress(0.82, 1);
 
+    await yieldUI();
     var bootVerified = await BootanimZip.verify(bootBlob, {
       descBytes: new TextEncoder().encode(descText(s)),
       frameCount: frameCount,
       frameRegex: new RegExp('^part0/frame_\\d{5}\\.' + ext + '$')
     });
-    var mod = await buildModuleZip(bootBlob, s, frameCount);
+
+    /* 打包模块 zip 占 82–94%：这一段的量最大（要读整份 boot zip），原来完全没有进度 */
+    await yieldUI();
+    var mod = await buildModuleZip(bootBlob, s, frameCount, function (d, t) {
+      progress(0.82 + (t ? d / t : 0) * 0.12, 1);
+    });
+    progress(0.94, 1);
+
+    await yieldUI();
     var moduleVerified = await BootanimZip.verify(mod.blob, {});
     var mountEntries = s.mountPaths;
     var missing = mountEntries.filter(function (p) {
@@ -536,6 +670,7 @@
       moduleVerified.problems.push('模块 zip 里缺少 ' + missing.join(', '));
       moduleVerified.ok = false;
     }
+    progress(1, 1);
 
     return {
       report: {
@@ -556,8 +691,14 @@
       '取帧方式: 浏览器内解码',
       '输出: ' + r.w + '×' + r.h + ' @ ' + r.fps + 'fps，适配方式: ' +
         ({ native: '原尺寸显示', cover: '铺满裁切', contain: '完整显示' }[r.fit] || r.fit) +
-        (r.fit === 'native' && r.transform
-          ? '（位置 ' + r.transform.x + ',' + r.transform.y + '　尺寸 ' + r.transform.w + '×' + r.transform.h + '）'
+        (r.transform
+          ? '（位置 ' + r.transform.x + ',' + r.transform.y +
+            '　尺寸 ' + r.transform.w + '×' + r.transform.h +
+            (r.transform.angle ? '　旋转 ' + Math.round(r.transform.angle) + '°' : '') +
+            ((r.transform.flipH || r.transform.flipV)
+              ? '　' + (r.transform.flipH && r.transform.flipV ? '双向翻转'
+                : (r.transform.flipH ? '左右镜像' : '上下翻转'))
+              : '') + '）'
           : ''),
       '帧数: ' + r.frameCount + '  (' + r.ext + ')',
       'bootanimation.zip: ' + fmtBytes(r.bootSize),
@@ -1024,11 +1165,35 @@
     $('descProgress').onchange = syncDescPreview;
     $('mountPath').onchange = syncMountPicker;
     $('mountPathCustom').oninput = syncCustomMount;
-    $('fit').onchange = function () { syncPlaceWrap(); refreshPlacementSample(); };
+    /* 三个一键贴合按钮：按当前旋转/翻转算出数值，之后仍可继续调整 */
+    ['fitCover', 'fitContain', 'placeReset'].forEach(function (id) {
+      var el = $(id);
+      if (!el) return;
+      el.onclick = function () {
+        if (id === 'placeReset') { resetPlacement(); return; }
+        applyFitTarget(id === 'fitCover' ? 'cover' : 'contain');
+        syncPlaceInputs();
+        updatePlacementReadout();
+        renderPlacement();
+      };
+    });
     $('placeLock').onchange = function () { place.lock = $('placeLock').checked; updatePlacementReadout(); };
-    $('placeReset').onclick = function () { resetPlacement(); };
-    ['placeScale', 'placeW', 'placeH', 'placeX', 'placeY'].forEach(function (id) {
+    ['placeScale', 'placeW', 'placeH', 'placeX', 'placeY', 'placeRot'].forEach(function (id) {
       $(id).oninput = function () { placeInputChanged(id); };
+    });
+    /* 90° 步进旋转 + 归零 */
+    $('rotLeft').onclick = function () { place.angle = normAngle(place.angle - 90); place.autoFit = null; syncPlaceInputs(); updatePlacementReadout(); renderPlacement(); };
+    $('rotRight').onclick = function () { place.angle = normAngle(place.angle + 90); place.autoFit = null; syncPlaceInputs(); updatePlacementReadout(); renderPlacement(); };
+    $('rotReset').onclick = function () { place.angle = 0; place.autoFit = null; syncPlaceInputs(); updatePlacementReadout(); renderPlacement(); };
+    /* 左右镜像 / 上下翻转 */
+    ['placeMirror', 'placeFlipV'].forEach(function (id) {
+      $(id).onchange = function () {
+        place.flipH = $('placeMirror').checked;
+        place.flipV = $('placeFlipV').checked;
+        place.autoFit = null;
+        updatePlacementReadout();
+        renderPlacement();
+      };
     });
     ['modId', 'modName', 'modVersion', 'modVersionCode', 'modAuthor', 'modDesc'].forEach(function (id) {
       $(id).oninput = syncModulePreview;
@@ -1090,6 +1255,11 @@
           var cx = cv.getContext('2d');
           cx.fillStyle = ['#ff0044', '#00ff88', '#0088ff', '#ffff00'][n];
           cx.fillRect(0, 0, 400, 600);
+          /* 非对称标记：顶部白条 + 左侧蓝条，便于用像素采样验证旋转/镜像/翻转 */
+          cx.fillStyle = '#ffffff';
+          cx.fillRect(0, 0, 400, 100);
+          cx.fillStyle = '#0000ff';
+          cx.fillRect(0, 0, 100, 600);
           var shotBlob = await new Promise(function (res) { cv.toBlob(res, 'image/png'); });
           shots.push(new File([shotBlob], String(n).padStart(2, '0') + '.png', { type: 'image/png' }));
         }
@@ -1107,11 +1277,27 @@
       syncFpsHint();
       syncFramesHint();
       if (qs.get('format')) $('format').value = qs.get('format') === 'jpeg' ? 'image/jpeg' : 'image/png';
-      /* fit=cover|contain|native：切换画面适配方式，验证编辑器在三种模式下的渲染 */
+      /* 先切素材与画布，再应用 rot/flip，最后才做一键贴合——
+       * 顺序必须和"用户先旋转、再点一键贴合"一致，否则测不到旋转感知的贴合 */
+      syncPlaceWrap();
+      if (kind === 'inline') await refreshPlacementSample();
+      if (qs.get('rot') !== null) {
+        var rotPre = parseFloat(qs.get('rot'));
+        if (isFinite(rotPre)) place.angle = normAngle(rotPre);
+      }
+      if (qs.get('fliph') || qs.get('flipv')) {
+        place.flipH = !!qs.get('fliph');
+        place.flipV = !!qs.get('flipv');
+      }
+      syncFlipInputs();
+      /* fit=cover|contain|native：等价于点对应的一键贴合按钮，用于回归 */
       if (qs.get('fit') && ['native', 'cover', 'contain'].indexOf(qs.get('fit')) >= 0) {
-        $('fit').value = qs.get('fit');
-        syncPlaceWrap();
-        await refreshPlacementSample();
+        applyFitTarget(qs.get('fit'));
+      }
+      place.autoFit = (qs.get('fit') && ['native', 'cover', 'contain'].indexOf(qs.get('fit')) >= 0)
+        ? qs.get('fit') : null;
+      if (place.loaded) {
+        syncPlaceInputs();
         updatePlacementReadout();
         renderPlacement();
       }
@@ -1140,6 +1326,7 @@
           place.y = tfParts[1];
           place.w = tfParts[2];
           place.h = tfParts[3];
+          place.autoFit = null;
           syncPlaceInputs();
           updatePlacementReadout();
           renderPlacement();
@@ -1180,6 +1367,11 @@
             transform: tfp,
             insideEdge: tfp ? sampleAt(tfp.x + 8, tfp.y + 8) : null,
             outsideEdge: tfp ? sampleAt(tfp.x - 12, tfp.y - 12) : null,
+            center: tfp ? sampleAt(tfp.x + tfp.w / 2, tfp.y + tfp.h / 2) : sampleAt(tcan.width / 2, tcan.height / 2),
+            topMid: tfp ? sampleAt(tfp.x + tfp.w / 2, tfp.y + 8) : null,
+            bottomMid: tfp ? sampleAt(tfp.x + tfp.w / 2, tfp.y + tfp.h - 8) : null,
+            leftMid: tfp ? sampleAt(tfp.x + 8, tfp.y + tfp.h / 2) : null,
+            rightMid: tfp ? sampleAt(tfp.x + tfp.w - 8, tfp.y + tfp.h / 2) : null,
             corner: sampleAt(4, 4)
           }));
         }

@@ -141,14 +141,8 @@ MKV 视内部编码而定；H.265 / HEVC、MOV、Ogg 不支持</div>
     <option value="image/png">PNG（推荐）</option>
     <option value="image/jpeg">JPEG（体积小很多，兼容性略差）</option>
   </select>
-  <label for="fit">画面适配</label>
-  <select id="fit">
-    <option value="native" selected>原尺寸显示（可拖动摆放、拉拽缩放）</option>
-    <option value="cover">铺满裁切（填满屏幕，可能裁掉边缘）</option>
-    <option value="contain">完整显示，多余部分补黑边</option>
-  </select>
   <div id="placeWrap" style="display:none">
-    <label id="placeTip">摆放编辑器（拖动画面移动，拖右下角蓝色方块缩放；也可以直接填右边数值）</label>
+    <label id="placeTip">摆放编辑器：拖动画面移动、拖右下角方块缩放、拖顶部圆圈旋转、勾选镜像翻转，也可以直接填右边数值；下方按钮按“当前的旋转/翻转”一键贴合，之后仍可继续调整。</label>
     <div style="display:flex; gap:18px; align-items:flex-start; flex-wrap:wrap">
       <div style="flex:0 0 auto; text-align:center">
         <canvas id="placeCanvas" class="screencanvas" style="touch-action:none; cursor:move"></canvas>
@@ -185,6 +179,37 @@ MKV 视内部编码而定；H.265 / HEVC、MOV、Ogg 不支持</div>
             <button class="btn-ghost" id="placeReset" type="button" style="width:100%; padding:11px 12px">重置居中</button>
           </div>
         </div>
+        <div class="row">
+          <div style="flex:1 1 100%">
+            <label>一键贴合（按当前的旋转角计算，之后仍可继续调整）</label>
+            <div style="display:flex; gap:8px">
+              <button class="btn-ghost" id="fitContain" type="button" style="flex:1; padding:11px 6px">一键完整显示</button>
+              <button class="btn-ghost" id="fitCover" type="button" style="flex:1; padding:11px 6px">一键铺满裁切</button>
+            </div>
+          </div>
+        </div>
+        <div class="row">
+          <div>
+            <label for="placeRot">旋转 (°)</label>
+            <input type="number" id="placeRot" step="1" value="0">
+          </div>
+          <div>
+            <label>&nbsp;</label>
+            <div style="display:flex; gap:8px">
+              <button class="btn-ghost" id="rotLeft" type="button" style="flex:1; padding:11px 6px">−90°</button>
+              <button class="btn-ghost" id="rotRight" type="button" style="flex:1; padding:11px 6px">+90°</button>
+              <button class="btn-ghost" id="rotReset" type="button" style="flex:1; padding:11px 6px">归零</button>
+            </div>
+          </div>
+        </div>
+        <label class="checkline" for="placeMirror">
+          <input type="checkbox" id="placeMirror">
+          <span>左右镜像（水平翻转）</span>
+        </label>
+        <label class="checkline" for="placeFlipV">
+          <input type="checkbox" id="placeFlipV">
+          <span>上下翻转（垂直翻转）</span>
+        </label>
         <label class="checkline" for="placeLock">
           <input type="checkbox" id="placeLock" checked>
           <span>锁定宽高比（改宽或高时自动联动；关掉可自由拉伸）</span>
