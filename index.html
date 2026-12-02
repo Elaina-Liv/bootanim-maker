@@ -87,16 +87,16 @@ label.warn{color:var(--warn);}
     <option value="images">图片序列（多张图片 = 逐帧动画）</option>
   </select>
   <div id="drop">点这里选文件，或把文件拖进来
-支持：GIF（动图）· MP4（H.264 / AV1）· WebM（VP8 / VP9 / AV1）
-MKV 视内部编码而定；H.265 / HEVC、MOV、Ogg 不支持</div>
+支持：GIF（动图）· MP4（H.264 / H.265 / AV1）· WebM（VP8 / VP9 / AV1）
+ MKV 视内部编码而定；H.265 / HEVC 视设备而定（较新设备可解）；MOV、Ogg 不支持</div>
   <input type="file" id="fileInput" accept="image/gif,video/*" hidden>
   <div id="fileName">未选择文件</div>
   <button class="btn-ghost" id="pickDir" style="display:none; margin-bottom:12px">选整个文件夹</button>
   <input type="file" id="dirInput" webkitdirectory hidden>
   <div id="seqHint" class="hint" style="display:none">
-    <b>命名规则</b>：按 <code>00</code>、<code>01</code>、<code>02</code>… 递增，两位补零；
-    超过 99 张改三位 <code>000</code>、<code>001</code>…（支持 PNG / JPG / WebP）。
-    实际顺序由本页按文件名<b>自然排序</b>决定，随后统一重排成 <code>frame_00001.png</code>，
+    <b>命名规则</b>：按 <code>00</code>、<code>01</code>、<code>02</code>… 递增，位数随张数自动补零
+    （2 位 00–99、3 位 000–999，之后同理；支持 PNG / JPG / JPEG / WebP / BMP / AVIF / GIF）。
+    实际顺序由本页按文件名<b>自然排序</b>决定，随后统一重排成 <code>00.png</code>、<code>01.png</code>…，
     所以请核对下面显示的「首张 → 末张」是否符合预期。序列模式下每张图只取一帧，动图请切回「单个 GIF / 视频」。
   </div>
 </div>
@@ -356,9 +356,9 @@ MKV 视内部编码而定；H.265 / HEVC、MOV、Ogg 不支持</div>
   <ul class="notes">
     <li>没有素材时可以先点 <button class="btn-ghost" id="smokeBtn">用合成动画自检</button> 验证整条链路。</li>
     <li>帧数 = 素材时长 × FPS，上限 1800 帧（60fps × 30 秒）；1080×2400 的 PNG 一帧约几百 KB，长时间素材体积会很大。</li>
-    <li>图片序列：张数即帧数（上限 1800 张），顺序按文件名自然排序后重排，无需自己改名为 <code>frame_00001</code>。</li>
+    <li>图片序列：张数即帧数（上限 1800 张），顺序按文件名自然排序后重排，无需自己改名为 <code>00.png</code> 等（自动补零）。</li>
     <li>纯浏览器方式不读手机屏幕，也不碰 <code>/data/adb</code>；产物由你手动下载。</li>
-    <li>浏览器解不了的编码（H.265 / AV1 等）目前不支持——请先用外部工具转成 H.264 MP4 或图片序列。</li>
+    <li>H.265 / HEVC 视设备而定（较新设备可解），MOV、Ogg 等容器不支持——解不了就用外部工具转成 H.264 MP4 或图片序列。</li>
   </ul>
 </div>
 
