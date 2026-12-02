@@ -370,7 +370,7 @@
     var pct = sw ? Math.round((place.w / sw) * 1000) / 10 : 0;
     var presetText = place.autoFit === 'cover' ? '一键铺满　'
       : (place.autoFit === 'contain' ? '一键完整显示　'
-        : (place.autoFit === 'native' ? '100% 居中　' : ''));
+        : (place.autoFit === 'native' ? '重置居中　' : ''));
     el.textContent = canvasText + presetText + '原始 ' + sw + '×' + sh +
       '　缩放 ' + pct + '%　绘制 ' + place.w + '×' + place.h +
       '　位置 (' + place.x + ', ' + place.y + ')' +
@@ -574,7 +574,7 @@
     }
     if (!(s.loopCount >= 0 && s.loopCount <= 9999)) throw new Error('播放遍数需在 0–9999 之间');
     if (!(s.pause >= 0 && s.pause <= 999)) throw new Error('循环间停顿需在 0–999 之间');
-    /* 三种适配方式都只是预设：只要有编辑器数值就按实际值出图，fit 仅作兜底 */
+  /* 画面适配 = 编辑器数值优先：一键贴合按钮把结果写进编辑器数值，fit 仅作兜底 */
     s.rotation = normAngle(place.angle);
     s.flipH = !!place.flipH;
     s.flipV = !!place.flipV;
@@ -684,12 +684,19 @@
       rotation: s.rotation,
       flipH: s.flipH, flipV: s.flipV,
       maxFrames: s.framesUnlocked ? Infinity : FRAMES_MAX,
-      /* 取帧占进度条 0–60%，并显示帧数与预计剩余 */
+      /* 取帧占进度条 0–60%，并显示帧数与预计剩余。
+       * GIF 取帧按 0–1 比例汇报（两遍扫描合成一个总进度），其余素材报整数帧数。 */
       onProgress: function (d, t) {
-        var text = '正在取帧 ' + d + ' / ' + t + ' 帧';
-        if (extractT0 && d > 3) {
-          var per = (Date.now() - extractT0) / d;
-          text += '　预计剩余 ' + fmtRemain(per * (t - d) / 1000);
+        var isRatio = (t === 1 && d <= 1);
+        var text;
+        if (isRatio) {
+          text = '正在分析素材 ' + Math.round(d * 100) + '%';
+        } else {
+          text = '正在取帧 ' + d + ' / ' + t + ' 帧';
+          if (extractT0 && d > 3) {
+            var per = (Date.now() - extractT0) / d;
+            text += '　预计剩余 ' + fmtRemain(per * (t - d) / 1000);
+          }
         }
         progress(d / t * 0.60, 1, text);
       }
@@ -737,7 +744,7 @@
       moduleVerified.problems.push('模块 zip 里缺少 ' + missing.join(', '));
       moduleVerified.ok = false;
     }
-    progress(1, 1, '生成完成');
+    progress(0.97, 1, '校验完成');
 
     return {
       report: {
@@ -757,7 +764,7 @@
     var lines = [
       '取帧方式: 浏览器内解码',
       '输出: ' + r.w + '×' + r.h + ' @ ' + r.fps + 'fps，适配方式: ' +
-        ({ native: '原尺寸显示', cover: '铺满裁切', contain: '完整显示' }[r.fit] || r.fit) +
+        ({ native: '重置居中', cover: '一键铺满裁切', contain: '一键完整显示' }[r.fit] || r.fit) +
         (r.transform
           ? '（位置 ' + r.transform.x + ',' + r.transform.y +
             '　尺寸 ' + r.transform.w + '×' + r.transform.h +
@@ -930,7 +937,7 @@
   /* 模块包命名：<模块显示名称>_<版本号>_<宽>x<高>_<fps>fps.zip */
   function moduleZipFileName(s) {
     var parts = [
-      safeFileNamePart(s.module && s.module.name) || 'module',
+      safeFileNamePart(s.module && s.module.id),
       safeFileNamePart(s.module && s.module.version),
       s.w + 'x' + s.h,
       s.fps + 'fps'
@@ -1071,6 +1078,7 @@
         progress(1, 1, '生成完成');
       } else {
         $('previewWrap').style.display = 'none';
+        progress(1, 1, '生成完成');
       }
       return res;
     } catch (e) {
