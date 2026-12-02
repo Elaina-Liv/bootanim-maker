@@ -58,6 +58,28 @@
     return new Promise(function (res) { setTimeout(res, 0); });
   }
 
+  /* 页面保活（关键修复）：Android WebView 在页面静止时不再产生合成帧，
+   * 这时 canvas.toBlob() 会卡住等一次永不到来的渲染帧——真机实测单帧 13 秒、
+   * 50 帧整流程 117.9 秒，而用手滑动屏幕就能"解锁"到 16.8 秒。
+   * 生成期间挂一个什么都不做的 rAF 循环，把合成器维持在工作状态：
+   * 同一流程实测 11.5 秒，无需任何用户交互。 */
+  var keepAliveOn = false, keepAliveHandle = 0;
+  function startFrameKeepalive() {
+    if (keepAliveOn || typeof requestAnimationFrame !== 'function') return;
+    keepAliveOn = true;
+    (function tick() {
+      if (!keepAliveOn) return;
+      keepAliveHandle = requestAnimationFrame(tick);
+    })();
+  }
+  function stopFrameKeepalive() {
+    keepAliveOn = false;
+    if (keepAliveHandle && typeof cancelAnimationFrame === 'function') {
+      try { cancelAnimationFrame(keepAliveHandle); } catch (e) { /* ignore */ }
+    }
+    keepAliveHandle = 0;
+  }
+
   /* 自行输入：用户填手机上的完整路径；模块内路径 = 去掉开头斜杠的同名路径
    * （Magisk 把模块根目录映射到 /，所以 /my_product/media/x 对应模块内 my_product/media/x） */
   function resolveCustomMount(raw) {
@@ -963,6 +985,7 @@
     $('out').style.display = 'none';
     progress(0, 1);
     log('开始处理：' + s.w + '×' + s.h + ' @ ' + s.fps + 'fps…');
+    startFrameKeepalive();
     try {
       var res = await runBuild(source, s);
       state.result = res;
@@ -985,6 +1008,7 @@
       btn.disabled = false;
       btn.textContent = '生成启动动画';
       $('bar').style.display = 'none';
+      stopFrameKeepalive();
     }
   }
 
