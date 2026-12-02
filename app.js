@@ -17,22 +17,6 @@
   var FPS_RECOMMEND_MAX = 30;    // 推荐区间上限，超过即提示
   var FRAMES_MAX = 1800;         // 未勾选「解除帧数上限」时的帧数上限（= 60fps × 30 秒）
 
-  /* ?video=auto|seek|play：视频取帧策略。auto = 先测 seek 耗时再选（PC 走 seek 不变慢） */
-  var VIDEO_MODE = (function () {
-    try {
-      var v = new URLSearchParams(location.search).get('video');
-      return (v === 'seek' || v === 'play') ? v : 'auto';
-    } catch (e) { return 'auto'; }
-  })();
-
-  /* ?rate=1|2|4|6：播放取帧倍速，默认 4（真机实测的最佳点） */
-  var VIDEO_RATE = (function () {
-    try {
-      var r = parseFloat(new URLSearchParams(location.search).get('rate'));
-      return (isFinite(r) && r >= 1 && r <= 8) ? r : 4;
-    } catch (e) { return 4; }
-  })();
-
   /* 模块 zip 内部的放置路径 -> 手机上的实际生效路径（Magisk 逐个分区叠加） */
   var MOUNT_PATHS = {
     product: ['system/product/media/bootanimation.zip'],
@@ -623,9 +607,6 @@
       rotation: s.rotation,
       flipH: s.flipH, flipV: s.flipV,
       maxFrames: s.framesUnlocked ? Infinity : FRAMES_MAX,
-      videoMode: VIDEO_MODE,
-      playbackRate: VIDEO_RATE,
-      onMode: function (info) { console.log('VIDEO_MODE ' + JSON.stringify(info)); },
       /* 取帧占进度条 0–60% */
       onProgress: function (d, t) { progress(d / t * 0.60, 1); }
     };
