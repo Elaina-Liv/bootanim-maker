@@ -47,10 +47,29 @@
     el.textContent = text;
   }
 
-  function progress(done, total) {
+  /* 进度条 + 一行说明文字。
+   * 说明文字很重要：取帧阶段占 0–60%，长素材时每帧只推进零点几个百分点，
+   * 只靠进度条会以为"卡死"；给出"已取 x/y 帧 + 预计剩余"才看得出在动。 */
+  function progress(done, total, text) {
     var bar = $('bar');
     bar.style.display = 'block';
     $('barFill').style.width = Math.round((done / total) * 100) + '%';
+    var t = $('barText');
+    if (!t) return;
+    if (text) {
+      t.textContent = text;
+      t.style.display = 'block';
+    } else {
+      t.style.display = 'none';
+    }
+  }
+
+  /* 把剩余秒数说人话 */
+  function fmtRemain(sec) {
+    if (!isFinite(sec) || sec <= 0) return '';
+    if (sec < 60) return Math.round(sec) + ' 秒';
+    var m = Math.floor(sec / 60), s = Math.round(sec % 60);
+    return m + ' 分' + (s < 10 ? '0' : '') + s + ' 秒';
   }
 
   /* 让出线程，让浏览器有机会重绘进度条（尤其在移动端 WebView 上） */
@@ -63,14 +82,42 @@
    * 50 帧整流程 117.9 秒，而用手滑动屏幕就能"解锁"到 16.8 秒。
    * 生成期间挂一个什么都不做的 rAF 循环，把合成器维持在工作状态：
    * 同一流程实测 11.5 秒，无需任何用户交互。 */
-  var keepAliveOn = false, keepAliveHandle = 0;
+  var keepAliveOn = false, keepAliveHandle = 0, waapiAnim = null, keepEl = null;
+  var rafGapLast = 0, rafSlowStreak = 0, rafWarned = false;
   function startFrameKeepalive() {
     if (keepAliveOn || typeof requestAnimationFrame !== 'function') return;
     keepAliveOn = true;
-    (function tick() {
+    rafGapLast = 0; rafSlowStreak = 0; rafWarned = false;
+    /* 双保险：rAF 循环 + Web Animations（合成器直接驱动，rAF 被节流时也强制产帧）。
+     * 真机对照：WAAPI 开启时首帧 rAF 间隔 25–42ms（60Hz 级），关闭时 50ms（20Hz 级）。 */
+    (function tick(ts) {
       if (!keepAliveOn) return;
+      if (rafGapLast && ts) {
+        var g = ts - rafGapLast;
+        if (g > 30) rafSlowStreak++; else rafSlowStreak = 0;
+        /* 约 4 秒持续 30Hz 以下 = 浏览器把渲染节流了；提示用户真实触摸可解除 */
+        if (rafSlowStreak >= 120 && !rafWarned) {
+          rafWarned = true;
+          var bt = $('barText');
+          if (bt) {
+            bt.textContent = '⚠ 浏览器已节流渲染：滑动一下屏幕可解除，或改用 10–15 FPS';
+            bt.style.display = 'block';
+          }
+        }
+      }
+      rafGapLast = ts;
       keepAliveHandle = requestAnimationFrame(tick);
-    })();
+    })(0);
+    try {
+      keepEl = document.createElement('div');
+      keepEl.style.cssText = 'position:fixed;left:0;top:0;width:2px;height:2px;pointer-events:none;z-index:-1';
+      document.documentElement.appendChild(keepEl);
+      if (keepEl.animate) {
+        waapiAnim = keepEl.animate(
+          [{ transform: 'translateX(0px)' }, { transform: 'translateX(1px)' }],
+          { duration: 1000, iterations: Infinity });
+      }
+    } catch (e) { /* ignore */ }
   }
   function stopFrameKeepalive() {
     keepAliveOn = false;
@@ -78,6 +125,10 @@
       try { cancelAnimationFrame(keepAliveHandle); } catch (e) { /* ignore */ }
     }
     keepAliveHandle = 0;
+    if (waapiAnim) { try { waapiAnim.cancel(); } catch (e) { /* ignore */ } }
+    waapiAnim = null;
+    if (keepEl && keepEl.parentNode) { try { keepEl.parentNode.removeChild(keepEl); } catch (e) { /* ignore */ } }
+    keepEl = null;
   }
 
   /* 自行输入：用户填手机上的完整路径；模块内路径 = 去掉开头斜杠的同名路径
@@ -622,6 +673,7 @@
     var started = Date.now();
     var frames = null, frameCount = 0;
     var ext = s.mime === 'image/jpeg' ? 'jpg' : 'png';
+    var extractT0 = Date.now();
 
     /* 全部在浏览器内取帧：GIF 走 ImageDecoder，视频走 <video> 逐帧 seek，图片序列走 createImageBitmap */
     var opts = {
@@ -629,8 +681,15 @@
       rotation: s.rotation,
       flipH: s.flipH, flipV: s.flipV,
       maxFrames: s.framesUnlocked ? Infinity : FRAMES_MAX,
-      /* 取帧占进度条 0–60% */
-      onProgress: function (d, t) { progress(d / t * 0.60, 1); }
+      /* 取帧占进度条 0–60%，并显示帧数与预计剩余 */
+      onProgress: function (d, t) {
+        var text = '正在取帧 ' + d + ' / ' + t + ' 帧';
+        if (extractT0 && d > 3) {
+          var per = (Date.now() - extractT0) / d;
+          text += '　预计剩余 ' + fmtRemain(per * (t - d) / 1000);
+        }
+        progress(d / t * 0.60, 1, text);
+      }
     };
     var extracted;
     if (source.kind === 'gif') extracted = await BootanimFrames.extractGif(source.blob, opts);
@@ -643,11 +702,12 @@
     /* 打包 boot zip 占 60–82%：逐帧/分片回报，片间已让出线程 */
     await yieldUI();
     var built = await buildBootZip(frames, s, function (d, t) {
-      progress(0.60 + (t ? d / t : 0) * 0.22, 1);
+      var p = t ? d / t : 0;
+      progress(0.60 + p * 0.22, 1, '正在打包 bootanimation.zip ' + Math.round(p * 100) + '%');
     });
     var bootBlob = built.blob;
     frameCount = built.frameCount;
-    progress(0.82, 1);
+    progress(0.82, 1, '正在校验 bootanimation.zip 结构…');
 
     await yieldUI();
     var bootVerified = await BootanimZip.verify(bootBlob, {
@@ -659,9 +719,10 @@
     /* 打包模块 zip 占 82–94%：这一段的量最大（要读整份 boot zip），原来完全没有进度 */
     await yieldUI();
     var mod = await buildModuleZip(bootBlob, s, frameCount, function (d, t) {
-      progress(0.82 + (t ? d / t : 0) * 0.12, 1);
+      var p = t ? d / t : 0;
+      progress(0.82 + p * 0.12, 1, '正在打包模块 zip ' + Math.round(p * 100) + '%');
     });
-    progress(0.94, 1);
+    progress(0.94, 1, '正在校验模块 zip 结构…');
 
     await yieldUI();
     var moduleVerified = await BootanimZip.verify(mod.blob, {});
@@ -673,7 +734,7 @@
       moduleVerified.problems.push('模块 zip 里缺少 ' + missing.join(', '));
       moduleVerified.ok = false;
     }
-    progress(1, 1);
+    progress(1, 1, '生成完成');
 
     return {
       report: {
@@ -786,7 +847,7 @@
       ' —— 成品不受影响（' + plan.origW + '×' + plan.origH + ' · ' + plan.total + ' 帧齐全）';
   }
 
-  async function startPreview(frames, fps, w, h) {
+  async function startPreview(frames, fps, w, h, onProgress) {
     var wrap = $('previewWrap');
     if (!frames || !frames.length || typeof createImageBitmap === 'undefined') { wrap.style.display = 'none'; return; }
     stopPreview();
@@ -811,6 +872,7 @@
         state.previewBitmaps.push(await createImageBitmap(frames[indices[j]], {
           resizeWidth: plan.tw, resizeHeight: plan.th, resizeQuality: 'high'
         }));
+        if (onProgress) onProgress(j + 1, indices.length);
       }
     } catch (err) {
       console.log('PREVIEW_DECODE_FAIL ' + (err && err.message ? err.message : err));
@@ -998,8 +1060,15 @@
         : null;
       $('dlModule').textContent = '下载模块 zip（' + moduleFileName + '）';
       $('dlModule').disabled = !res.moduleBlob;
-      if (res.frames) await startPreview(res.frames, s.fps, s.w, s.h);
-      else $('previewWrap').style.display = 'none';
+      if (res.frames) {
+        progress(0.97, 1, '正在生成预览…');
+        await startPreview(res.frames, s.fps, s.w, s.h, function (d, t) {
+          progress(0.97 + (t ? d / t : 0) * 0.03, 1, '正在生成预览 ' + d + ' / ' + t + ' 帧');
+        });
+        progress(1, 1, '生成完成');
+      } else {
+        $('previewWrap').style.display = 'none';
+      }
       return res;
     } catch (e) {
       log('失败：' + (e && e.message ? e.message : e), 'status-err');
