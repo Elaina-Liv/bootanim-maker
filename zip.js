@@ -253,7 +253,7 @@ var BootanimZip = (function () {
     }
 
     var frames = info.entries.filter(function (e) {
-      return !e.name.endsWith('/') && e.name.indexOf('part0/frame_') === 0;
+      return !e.name.endsWith('/') && e.name.indexOf('part0/') === 0;
     });
     if (expect.frameCount !== undefined && frames.length !== expect.frameCount) {
       problems.push('帧数不符：期望 ' + expect.frameCount + '，实际 ' + frames.length);

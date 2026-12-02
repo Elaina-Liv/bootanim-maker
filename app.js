@@ -614,8 +614,11 @@
       s.partType + ' ' + s.loopCount + ' ' + s.pause + ' part0\r\n';
   }
 
-  function frameName(index, ext) {
-    return 'part0/frame_' + String(index).padStart(5, '0') + '.' + ext;
+  /* 系统原格式命名：00.png、01.png…（从 0 开始），位数按总帧数自动补零：
+   * 2 位覆盖 00–99，3 位覆盖 000–999，以此类推，保证字典序=播放序。 */
+  function frameName(index, total, ext) {
+    var pad = Math.max(2, String(Math.max(0, total - 1)).length);
+    return 'part0/' + String(index).padStart(pad, '0') + '.' + ext;
   }
 
   async function buildBootZip(frames, s, onProgress) {
@@ -625,7 +628,7 @@
       { name: 'part0/', data: new Uint8Array(0), isDir: true }
     ];
     for (var i = 0; i < frames.length; i++) {
-      entries.push({ name: frameName(i + 1, ext), blob: frames[i] });
+      entries.push({ name: frameName(i, frames.length, ext), blob: frames[i] });
     }
     var z = await BootanimZip.zipStore(entries, onProgress);
     return { blob: new Blob(z.parts, { type: 'application/zip' }), size: z.size, frameCount: frames.length, ext: ext };
@@ -713,7 +716,7 @@
     var bootVerified = await BootanimZip.verify(bootBlob, {
       descBytes: new TextEncoder().encode(descText(s)),
       frameCount: frameCount,
-      frameRegex: new RegExp('^part0/frame_\\d{5}\\.' + ext + '$')
+      frameRegex: new RegExp('^part0/\\d{2,}\\.' + ext + '$')
     });
 
     /* 打包模块 zip 占 82–94%：这一段的量最大（要读整份 boot zip），原来完全没有进度 */
@@ -962,7 +965,7 @@
     return /\.(png|jpe?g|webp|bmp|avif|gif)$/.test(n);
   }
 
-  /* 文件名自然排序：00/01/02、1/2/10、frame_9/frame_10 都能得到符合直觉的顺序 */
+  /* 文件名自然排序：00/01/02、1/2/10、a9/a10 都能得到符合直觉的顺序 */
   function naturalCompare(a, b) {
     var ax = String(a).toLowerCase().match(/(\d+|\D+)/g) || [];
     var bx = String(b).toLowerCase().match(/(\d+|\D+)/g) || [];
@@ -1102,7 +1105,7 @@
         '支持：PNG · JPG / JPEG · WebP · BMP · AVIF · GIF（动图只取首帧）'
       : '点这里选文件，或把文件拖进来\n' +
         '支持：GIF（动图）· MP4（H.264 / AV1）· WebM（VP8 / VP9 / AV1）\n' +
-        'MKV 视内部编码而定；H.265 / HEVC、MOV、Ogg 不支持';
+    'MKV 视内部编码而定；H.265 / HEVC 视设备而定（较新安卓/桌面 Chrome 支持）；MOV、Ogg 不支持';
     $('fileInput').accept = isSeq ? 'image/*' : 'image/gif,video/*';
     $('fileInput').multiple = isSeq;
     $('seqHint').style.display = isSeq ? 'block' : 'none';
@@ -1419,8 +1422,8 @@
       if (kind === 'inline' && res.bootBlob) {
         var info = await BootanimZip.zipInfo(res.bootBlob);
         var firstFrame = info.entries.filter(function (e) {
-          return /^part0\/frame_00001\./.test(e.name);
-        })[0];
+          return /^part0\/\d+\.(png|jpe?g)$/.test(e.name);
+        }).sort(function (a, b) { return a.name < b.name ? -1 : 1; })[0];
         if (firstFrame) {
           var frameBytes = await BootanimZip.readEntry(res.bootBlob, firstFrame);
           var bmp = await createImageBitmap(new Blob([frameBytes], { type: 'image/png' }));

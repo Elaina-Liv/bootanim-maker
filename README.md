@@ -43,7 +43,7 @@ Magisk / KernelSU 里刷入的模块 zip。整个过程在本地 Windows 网页�
 
 | 素材类型 | 支持 | 不支持 |
 |---|---|---|
-| 单个文件 | GIF（动图）；MP4；WebM（VP8 / VP9 / AV1）；MKV 视内部编码而定 | MOV、Ogg / Theora |
+| 单个文件 | GIF（动图）；MP4（H.264 / H.265 / AV1）；WebM（VP8 / VP9 / AV1）；MKV 视内部编码而定 | MOV、Ogg / Theora（H.265 视浏览器与设备而定，老设备可能不支持） |
 | 图片序列 | PNG、JPG / JPEG、WebP、BMP、AVIF、GIF（动图只取首帧） | — |
 
 能力边界由浏览器决定（页面用 `canPlayType` 与 `ImageDecoder` 判定的结果如上）。
@@ -53,9 +53,9 @@ Magisk / KernelSU 里刷入的模块 zip。整个过程在本地 Windows 网页�
 
 **② 图片序列** —— 把「素材类型」切到「图片序列」，然后多选图片，或点「选整个文件夹」。
 
-- 命名规则：按 `00`、`01`、`02`… 递增，两位补零；超过 99 张改三位 `000`、`001`…；支持 PNG / JPG / WebP。
-- **不需要**自己改名成 `frame_00001.png`：页面按文件名做**自然排序**（`1/2/10` 会排成 `1/2/10` 而不是 `1/10/2`），
-  再统一重排成 `frame_00001.png…`。选中顺序、拖入顺序都不影响结果。
+- 命名规则：按 `00`、`01`、`02`… 递增，位数随张数自动补零（2 位 00–99、3 位 000–999，之后同理）；支持 PNG / JPG / JPEG / WebP / BMP / AVIF / GIF。
+- **不需要**自己改名：页面按文件名做**自然排序**（`1/2/10` 会排成 `1/2/10` 而不是 `1/10/2`），
+  再统一重排成系统原格式 `00.png`、`01.png`…（位数按总数自动补零）。选中顺序、拖入顺序都不影响结果。
 - 页面会显示「共 N 张 · 顺序：首张 → 末张」，数字位数不一致时明确警告，方便核对。
 - 一张图 = 一帧，**张数就是帧数**，FPS 只决定播放速度（10 张 @ 10fps = 1 秒）。
 - 序列模式下每张图只取一帧，动图请切回「单个 GIF / 视频」。
@@ -166,7 +166,7 @@ adb shell ls -l /system/media/bootanimation.zip /product/media/bootanimation.zip
 
 ## 产物
 
-- `bootanimation.zip`：`desc.txt` + `part0/frame_00001.png…`，全部以 STORE 方式存储，
+- `bootanimation.zip`：`desc.txt` + `part0/00.png、01.png…`（位数按总数自动补零），全部以 STORE 方式存储，
   可直接替换 `/system/product/media/bootanimation.zip`（或模块目录下的同名路径）。
 - 模块 zip，文件名按 `<模块名称>_<版本号>_<宽>x<高>_<fps>fps.zip` 自动生成（例如
   `Bootanim Maker_v1.0_1080x2400_10fps.zip`；名称里不能进文件名的字符会被替换成 `_`）：
@@ -193,7 +193,8 @@ bootanim-maker/
 - 推荐 10–30 FPS，超过 30 FPS 安卓开机时容易卡顿或冻结。FPS 上限 60，帧数上限 1800；
   确有需要可勾选「解除帧率限制」/「解除帧数上限」，但崩溃与刷机风险会显著上升。
 - 分辨率必须手填或选预设以保证和你的手机分辨率一致：网页读不到手机屏幕。
-- 取帧依赖浏览器能力：GIF 需要 `ImageDecoder`（Chrome / Edge 94+）；视频只支持浏览器能解的编码。
+- 取帧依赖浏览器能力：GIF 需要 `ImageDecoder`（Chrome / Edge 94+）；视频只支持浏览器能解的编码——
+H.264 / AV1 / H.265（较新浏览器与设备）可以，MOV、Ogg 通常不能（详见上面「支持的格式」）。
 - 建议用较新的 Chrome / Edge；老浏览器或缺 `ImageDecoder` 的引擎读不了 GIF。
 - 刷写前提前做好备份或安装好救砖模块，刷机风险请自担。
 
