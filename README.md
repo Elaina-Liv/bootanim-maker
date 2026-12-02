@@ -43,7 +43,7 @@ Magisk / KernelSU 里刷入的模块 zip。整个过程在本地 Windows 网页�
 
 | 素材类型 | 支持 | 不支持 |
 |---|---|---|
-| 单个文件 | GIF（动图）；MP4（H.264 / AV1）；WebM（VP8 / VP9 / AV1）；MKV 视内部编码而定 | MP4（H.265 / HEVC）、MOV、Ogg / Theora |
+| 单个文件 | GIF（动图）；MP4；WebM（VP8 / VP9 / AV1）；MKV 视内部编码而定 | MOV、Ogg / Theora |
 | 图片序列 | PNG、JPG / JPEG、WebP、BMP、AVIF、GIF（动图只取首帧） | — |
 
 能力边界由浏览器决定（页面用 `canPlayType` 与 `ImageDecoder` 判定的结果如上）。
@@ -193,8 +193,7 @@ bootanim-maker/
 - 推荐 10–30 FPS，超过 30 FPS 安卓开机时容易卡顿或冻结。FPS 上限 60，帧数上限 1800；
   确有需要可勾选「解除帧率限制」/「解除帧数上限」，但崩溃与刷机风险会显著上升。
 - 分辨率必须手填或选预设以保证和你的手机分辨率一致：网页读不到手机屏幕。
-- 取帧依赖浏览器能力：GIF 需要 `ImageDecoder`（Chrome / Edge 94+）；视频只支持浏览器能解的编码——
-  H.264 / AV1 可以，H.265 / HEVC 通常不能（详见上面「支持的格式」）。
+- 取帧依赖浏览器能力：GIF 需要 `ImageDecoder`（Chrome / Edge 94+）；视频只支持浏览器能解的编码。
 - 建议用较新的 Chrome / Edge；老浏览器或缺 `ImageDecoder` 的引擎读不了 GIF。
 - 刷写前提前做好备份或安装好救砖模块，刷机风险请自担。
 
